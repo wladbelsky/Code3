@@ -204,9 +204,9 @@ class FlashLights {
     for (let i = 0; i < n; i++) { const l = new THREE.PointLight(0xffb060, 0, 22, 2); scene.add(l); this.items.push({ l, t: 0, max: 0.1, I: 0 }); }
     this.next = 0;
   }
-  flash(p, I, dur) {
+  flash(p, I, dur, col) {   // (col: a colour for this flash, else the warm default)
     const it = this.items[this.next]; this.next = (this.next + 1) % this.items.length;
-    it.l.position.copy(p); it.t = it.max = dur; it.I = I;
+    it.l.position.copy(p); it.t = it.max = dur; it.I = I; it.l.color.setHex(col ?? 0xffb060);
   }
   update(dt, nightBoost) {
     for (const it of this.items) { it.t = Math.max(0, it.t - dt); it.l.intensity = it.t > 0 ? it.I * (it.t / it.max) * nightBoost : 0; }

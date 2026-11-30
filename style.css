@@ -38,7 +38,8 @@ html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
 #panel.pos-tl { left: 18px;  top: 18px;    transform-origin: top left; }
 #panel .num, #clock, #calls b { font-family: var(--mono); }
 #panel .hdr { display: flex; align-items: center; gap: 10px; padding: 8px 10px; background: #262b30; border-bottom: 1px solid #3a4046; }
-#panel .badge { font: bold 11px/1 var(--mono); color: #1a1d20; background: rgb(var(--ui)); border-radius: 3px; padding: 4px 5px; }
+#panel .badge { font: bold 11px/1 var(--mono); color: #1a1d20; background: rgb(var(--ui)); border-radius: 3px; padding: 4px 5px; box-shadow: 0 0 calc(var(--beat, 0) * 12px) rgba(var(--ui), calc(var(--beat, 0) * 0.9)); }
+#panel .stripe { filter: brightness(calc(1 + var(--beat, 0) * 0.9)) saturate(calc(1 + var(--beat, 0) * 0.5)); }   /* --beat: main.js beatUI */
 #panel .ttl { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 #panel .title { font-weight: 700; font-size: 14px; letter-spacing: .06em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #panel .sub { font-size: 10px; color: #9aa3ab; text-transform: uppercase; letter-spacing: .1em; }

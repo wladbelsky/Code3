@@ -10,7 +10,7 @@
    The apron (in front of the bays), the yard (behind them) and the police lot take one unit at a time (ZONES):
    a crew rolling out books the apron; a unit coming home books the yard / the lot and waits short of it (in the lane /
    on the avenue) while it is busy, first come first served.
-   Light bars flash on two phases (ph 0 / 1): alternating, or swapping on every beat while music plays (AUD.beat). */
+   Light bars flash on two phases (ph 0 / 1): alternating, or swapping on every beat while music plays (AUD.beat, a few seconds in: AUD.gate). */
 const UNIT_TYPES = {
   engine: { svc: 'fire', name: 'ENGINE', tag: 'E', vmax: 15, alat: 2.6, turnout: [18, 30] },
   ladder: { svc: 'fire', name: 'LADDER', tag: 'L', vmax: 13, alat: 2.4, turnout: [18, 30] },
@@ -478,7 +478,7 @@ class Unit {
   updateLights() {
     if (this.lights) {
       let a;
-      if (LOAD.level > 0.15 && T - AUD.beat < 0.9) { if (AUD.beat !== this.lastBeat) { this.lastBeat = AUD.beat; this.beatPh = (this.beatPh || 0) ^ 1; } a = this.beatPh; }   // music: each beat swaps the sides
+      if (AUD.gate > 0.5 && T - AUD.beat < 0.9) { if (AUD.beat !== this.lastBeat) { this.lastBeat = AUD.beat; this.beatPh = (this.beatPh || 0) ^ 1; } a = this.beatPh; }   // music: each beat swaps the sides
       else a = ((T * 2.4 + this.ph) % 1) < 0.5 ? 0 : 1;
       this.flash(true, a);
     } else this.flash(false);

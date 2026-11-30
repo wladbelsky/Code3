@@ -49,7 +49,7 @@ fictional (default FAIRHAVEN).
 | `js/persist.js` | `PERSIST`: the CAD between sessions (call counter, today's calls by service, the last log lines, the load) — see "Panel & persistence" |
 | `js/scenes.js` | `SCENES`, `FireScene`, `CarFireScene`, `CrashScene`, `PROPS` (pooled wrecks / burnt cars / cones), `CREW` (figures on scene), `waterArc` — see "Scenes" |
 | `js/effects.js` | `Tracers` (InstancedMesh, will carry the hose streams), `SpriteFX` (flash / smoke pools), `Scorch`, `FlashLights` |
-| `js/main.js` | WE property listener, scene init, camera, `VIEW` (screen helpers), light / season (`updateEnvironment`, `updateLights`), audio analysis + `onBeat`, `LOAD`, the panel (`buildUI` / `updateUI`, `TILE_STATES`), main loop |
+| `js/main.js` | WE property listener, scene init, camera, `VIEW` (screen helpers), light / season (`updateEnvironment`, `updateLights`), audio analysis + `onBeat`, `TEMPO`, `AUD.pulse` and the beat on the lights (`musicLights`, `beatUI`), `LOAD`, the panel (`buildUI` / `updateUI`, `TILE_STATES`), main loop — see "Music on the lights" |
 | `js/properties.js` | **generated** from `project.json` — do not edit by hand |
 | `js/settings.js` | browser-only settings drawer, demo beat, audio-file player (returns early inside WE) |
 | `tools/gen_properties.py` | regenerates `js/properties.js` |
@@ -58,7 +58,7 @@ fictional (default FAIRHAVEN).
 
 ## Rules / conventions
 - **After changing any JS/CSS file, bump the cache-buster** `?v=N` on all `<script>`/`<link>` tags in
-  `index.html` (WE's CEF caches aggressively). Current: `v=24`.
+  `index.html` (WE's CEF caches aggressively). Current: `v=25`.
 - **New WE property**: add it to `project.json`, read it in `applyUserProperties` (`main.js`) into `CFG`,
   then run `python tools/gen_properties.py`. Property `order` decides the browser-drawer group
   (0–9 camera/time, 10–19 audio/calls, 20–29 terrain & season, 30–39 panel & terminal, 40–49 units, 50–59 town).
@@ -67,7 +67,9 @@ fictional (default FAIRHAVEN).
 - **No scrolling UI**: WE passes clicks and mouse movement to the wallpaper but not the wheel (page long lists).
 - **The music is load, not combat**: `LOAD.level` (0..1) climbs while sound plays (higher when dense, `AUD.heavy`) over
   ~2 minutes and drains over ~3 in silence; what it drives must show: calls every `600 / calls` s × (1 … 0.14), up to
-  3 … 6 open (`maxOpen`), the heavier types (tiers), the visitors, a third more traffic; labels ROUTINE / BUSY / HEAVY / SURGE. `AUD.beat` = `T` of the last low / mid beat.
+  3 … 6 open (`maxOpen`), the heavier types (tiers), the visitors, a third more traffic; labels ROUTINE / BUSY / HEAVY / SURGE. `AUD.beat` = `T` of the last beat
+  the lights took (see "Music on the lights"). The wait for the next call is rescaled whenever the load moves (`DISPATCH.lf`), and
+  music in a quiet town (`LOAD.music` comes on, the load < 0.2) brings a call within 10–20 s.
 
 ## World & town (`js/city.js`)
 - World axes: +X east, +Y up, +Z south; **1 unit = 1 m** (Forward Air Base: 10 m — its vegetation is scaled by
@@ -153,7 +155,7 @@ fictional (default FAIRHAVEN).
   comes down (CAD: `OOS TRAINING` / `IN SVC`). Not free while drilling; a call that needs that type, or the load > 0.3,
   ends it early (the aerial bedded first). Only while nobody holds the apron.
 - **Light bars**: `flash(on, a)` swaps the segments' materials and the glow points' `userData.on` only on a change; with
-  music (`LOAD.level` > 0.15) every beat swaps the sides, otherwise they alternate at ~2.4 Hz.
+  music (`AUD.gate` > 0.5: a few seconds in) every beat swaps the sides, otherwise they alternate at ~2.4 Hz.
 
 ## CAD (`js/dispatch.js`, `js/incidents.js`, `js/radio.js`)
 - **Calls**: every `600 / CFG.calls` s × (1 … 0.14 with `LOAD`) × rand, at most `maxOpen()` open (3 quiet … `MAX_CALLS` 6); the type by the load
@@ -297,6 +299,25 @@ fictional (default FAIRHAVEN).
   for the helicopter (`type.air` → `need`), Medevac 1 lands at the nearest landing zone (`HELI_LZ`: the school field, the
   park lawn — kept clear of trees) and, released, flies the patient to the roof (`transporting` → `at_hospital` →
   quarters). MEDEVAC REQUEST (`kind: 'air'`, `airSite`): out of town and back to the roof.
+
+## Music on the lights (`js/main.js`)
+- **Detection** (`onAudio`, WE's 2 × 64 bins ~30×/s): per band (`BANDS` low / mid / high) energy over its 40-frame average
+  or spectral flux over its 30-frame mean + σ (ring buffers `hist` / `fh`) → `onBeat(band, strength 1..3)`.
+- **`TEMPO`**: low / mid onsets (merged within 0.1 s) → the period (the commonest interval between any two of the last 12,
+  folded into 80–200 bpm) and a grid; locked while ≥ 60 % of the onsets sit on it. Locked, `TEMPO.update` (first in `step`)
+  fires the beats on the grid `LEAD` (50 ms) ahead of the analysis and on through a break (8 beats without an onset, or
+  silence: unlocked); an onset on the grid only corrects the phase (× 0.35), one off it only pulses. Unlocked, every onset
+  fires at once. Every 4th grid beat is accented.
+- **`beatHit`**: `AUD.beat = T` (the light bars swap), the pulse, a red / blue `FX.lights` flash (the 4 pooled point lights,
+  coloured per flash) by a unit with its lights on, in turn.
+- **The values the lights read** (a source of their own — the lights will be rebuilt for a newer three.js; hook them to these):
+  `AUD.pulse` (low / mid: up at once by the strength, down in ~0.15 s), `AUD.shimmer` (high, ~0.1 s), `AUD.breath` (the mids,
+  smoothed), `AUD.gate` (0 … 1 a few seconds into music: `LOAD.music`). All scaled by `CFG.musicFx` (property
+  `musiceffects`, %; 0 keeps only the swap).
+- **What shows**: `LB_MATS` lit segments' `emissiveIntensity` and the bars' glow points (`userData.day`) / the pads' edge
+  lights (`userData.pad`) size (`updateLights`), the windows (× breath) and the signs (+ shimmer at night) (`musicLights`,
+  every step; their base values from `updateEnvironment`: `signK`), the panel's badge and stripe (`--beat`, `beatUI`, 20×/s,
+  written on a change). No new draw calls, lights or shaders.
 
 ## Panel & persistence (`index.html`, `style.css`, `js/main.js`, `js/persist.js`)
 - **The panel** is a flat graphite dispatch board (not FAB's radar look): a red-blue stripe, the header (a `911` badge in

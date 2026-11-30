@@ -291,7 +291,7 @@ function buildComplex(g, dyn) {
   disc(g, H.x, H.z, H.r, 0x5a5c60, 0.032); disc(g, H.x, H.z, H.r - 0.5, 0x6a6c70, 0.034);
   deckLine(g, H.x - 1.4, H.z - 2, H.x - 1.4, H.z + 2, 0.5, WHITE, 0.04); deckLine(g, H.x + 1.4, H.z - 2, H.x + 1.4, H.z + 2, 0.5, WHITE, 0.04); deckLine(g, H.x - 1.4, H.z, H.x + 1.4, H.z, 0.5, WHITE, 0.04);
   const pl = []; for (let i = 0; i < 12; i++) { const a = i / 12 * TAU; pl.push([H.x + Math.cos(a) * H.r, 0.15, H.z + Math.sin(a) * H.r, 0x40ff80]); }
-  navLights(g, pl, null, 0.7);
+  navLights(g, pl, null, 0.7).material.userData.pad = true;   // (pad: they pulse on the beat, updateLights)
   box(g, 9, 5, 9, 0x8a9096, -35.5, 2.5, -36.5); box(g, 9.4, 0.3, 9.4, ROOF_MAT, -35.5, 5.15, -36.5); box(g, 0.1, 4.2, 7, 0xb8bcc0, -31, 2.1, -36.5);
   cyl(g, 0.05, 0.05, 6, 5, 0xcfd2d6, -8, 3, -38); const sock = taper(g, 1.6, 0.6, 0.6, 0xf07020, -7.2, 5.8, -38, 0.5, 0.5, 0); sock.rotation.z = -Math.PI / 2;
   CITY.zones.push([-42.5, -42.5, 42.5, 42.5, 0.04]);
@@ -314,7 +314,7 @@ function buildHospital(g) {
   disc(g, P.x, P.z, P.r, 0x707274, Hs.h + 0.42); disc(g, P.x, P.z, P.r - 0.6, 0x5a5c60, Hs.h + 0.43);
   deckLine(g, P.x - 1.3, P.z - 2, P.x - 1.3, P.z + 2, 0.5, 0xd82020, Hs.h + 0.45); deckLine(g, P.x + 1.3, P.z - 2, P.x + 1.3, P.z + 2, 0.5, 0xd82020, Hs.h + 0.45); deckLine(g, P.x - 1.3, P.z, P.x + 1.3, P.z, 0.5, 0xd82020, Hs.h + 0.45);
   const pl = []; for (let i = 0; i < 12; i++) { const a = i / 12 * TAU; pl.push([P.x + Math.cos(a) * (P.r + 0.3), Hs.h + 0.6, P.z + Math.sin(a) * (P.r + 0.3), 0x40ff80]); }
-  navLights(g, pl, null, 0.7);
+  navLights(g, pl, null, 0.7).material.userData.pad = true;
   makeSign(g, n => `${n} MEMORIAL HOSPITAL`, 30, 1.6, '#f4f2ec', '#1c4a7a', Hs.x0 - 0.06, Hs.h - 1.4, (Hs.z0 + Hs.z1) / 2, -Math.PI / 2, true);
   // ER wing, canopy over the ambulance bay, the drive from Main St
   box(g, E.x1 - E.x0, 6, E.z1 - E.z0, 0xd0cabc, (E.x0 + E.x1) / 2, 3, (E.z0 + E.z1) / 2);

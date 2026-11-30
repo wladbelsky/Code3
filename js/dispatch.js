@@ -10,7 +10,7 @@ const MAX_CALLS = 6, TRANSPORTS = new Set(['medical', 'mva']), ALARM2_UNITS = ['
 const callName = c => c.type.name + (c.second ? ' · 2ND ALARM' : '');
 const CALL_STATUS = { pending: 'PENDING', holding: 'HOLDING', dispatched: 'DISPATCHED', onscene: 'ON SCENE', clearing: 'CLEARING', closed: 'CLOSED' };
 const DISPATCH = {
-  calls: [], timer: 25, seq: 0, fillT: 0,
+  calls: [], timer: 25, seq: 0, fillT: 0, lf: 0, music: false,   // (lf: the load factor the timer was last scaled by)
   reset() { for (const c of this.calls) for (const u of c.units) if (u.callRef === c) u.callRef = null; this.calls = []; this.timer = 25; },
   get open() { return this.calls.filter(c => c.status !== 'closed'); },
   interval() { return CFG.calls > 0 ? 600 / CFG.calls * lerp(1, 0.14, LOAD.level) * rand(0.6, 1.4) : Infinity; },
@@ -88,6 +88,8 @@ const DISPATCH = {
   },
   update(dt) {
     // new calls
+    const lf = lerp(1, 0.14, LOAD.level); if (this.lf) this.timer *= lf / this.lf; this.lf = lf;   // (the load moved: the wait for the next call shrinks / stretches with it)
+    const mus = LOAD.music; if (mus && !this.music && LOAD.level < 0.2 && CFG.calls > 0) this.timer = Math.min(this.timer, rand(10, 20)); this.music = mus;   // (music in a quiet town: a call soon)
     this.timer -= dt;
     if (this.timer <= 0) {
       this.timer = this.interval();

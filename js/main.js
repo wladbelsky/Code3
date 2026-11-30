@@ -25,6 +25,7 @@ window.wallpaperPropertyListener = {
     if (has('timemode')) CFG.timeMode = p.timemode.value;
     if (has('fixedhour')) CFG.fixedHour = p.fixedhour.value;
     if (has('audiosensitivity')) CFG.sens = p.audiosensitivity.value;
+    if (has('musiceffects')) CFG.musicFx = p.musiceffects.value;
     if (has('callfrequency')) CFG.calls = p.callfrequency.value;
     if (has('traffic')) CFG.traffic = p.traffic.value;
     if (has('visitors')) CFG.visitors = p.visitors.value;
@@ -160,16 +161,17 @@ function updateEnvironment() {
   ENV.wet = TERRAIN.season === 'winter' ? 0 : wr;   // (snow does not shine)
   ENV.night = 1 - smoothstep(-10, 1, sp.elev);
   ENV.day = smoothstep(-6, 10, sp.elev);
-  CITY.winMat.emissive.setHex(0xffc27a).multiplyScalar(0.75 * ENV.lightsOn);
   CITY.bayLight.emissive.setHex(0xfff0d0).multiplyScalar(0.9 * ENV.lightsOn);
   CITY.poolMat.opacity = 0.42 * ENV.lightsOn * (1 + 0.7 * ENV.wet);   // (a wet road shines)
-  for (const s of CITY.signs) s.mat.color.setScalar(lerp(0.32, 1, ENV.day));   // (unlit: dimmed by hand at night)
+  signK = lerp(0.32, 1, ENV.day); signMus = -1;   // (the signs are unlit: dimmed by hand at night — musicLights)
 }
 function updateLights() {
+  const p = AUD.pulse * CFG.musicFx / 100 * AUD.gate;
   for (const m of NAV_MATS) {
     let a = (m.userData.day ? Math.max(ENV.lightsOn, 0.75) : ENV.lightsOn) * (m.userData.on ?? 1); const b = m.userData.blink;   // light bars flash by day too; on: per unit
     if (b) { const ph = ((T / b.period) + (b.phase || 0)) % 1; a *= ((ph + 1) % 1) < b.duty ? 1 : 0; }
-    m.opacity = a; m.size = m.userData.scale * ENV.ppu;
+    const k = m.userData.day ? 1 + 0.7 * p : m.userData.pad ? 1 + 0.9 * p : 1;   // (the light bars' glow and the pads' lights: the beat)
+    m.opacity = a; m.size = m.userData.scale * ENV.ppu * k;
   }
   for (const s of SEARCHLIGHTS) {
     const on = ENV.lightsOn * s.enabled;
@@ -184,19 +186,26 @@ function updateLights() {
    big they get. Beats flash the light bars in time. Short notification sounds barely move it. */
 const LOAD_LABELS = ['ROUTINE', 'BUSY', 'HEAVY', 'SURGE'], loadLv = v => v < 0.25 ? 0 : v < 0.55 ? 1 : v < 0.8 ? 2 : 3;   // (the label, its colour and the bar's cells)
 const LOAD = { level: 0, label: 'ROUTINE',
+  get music() { return AUD.active && AUD.soundStart >= 0 && RT() - AUD.soundStart > 3; },   // (3 s of sound: not a notification)
   update(dt) {
-    const target = AUD.active && AUD.soundStart >= 0 && RT() - AUD.soundStart > 3 ? clamp(0.35 + AUD.heavy * 0.75, 0, 1) : 0;
+    const target = this.music ? clamp(0.35 + AUD.heavy * 0.75, 0, 1) : 0;
     this.level += (target - this.level) * dt * (target > this.level ? 0.009 : 0.006);   // (up over ~2 min of music, down over ~3 of quiet)
     this.level = clamp(this.level, 0, 1);
     this.label = LOAD_LABELS[loadLv(this.level)];
   } };
-const AUD = { level: 0, lastActive: -99, soundStart: -1, raw: new Float32Array(128), demo: false, heavy: 0, beat: -9,
-  get active() { return RT() - this.lastActive < 1.6; } };
+/* AUD.pulse / AUD.shimmer: the beat as a value 0..1 (up at once by the beat's strength, down in ~0.15 / 0.1 s) for whatever
+   lights flash with it — a source of its own: the lights read it, they don't detect anything. AUD.gate eases 0 … 1 a few
+   seconds into music (the beat effects come on with it, not with the slow LOAD). */
+const AUD = { level: 0, lastActive: -99, soundStart: -1, raw: new Float32Array(128), demo: false, heavy: 0, beat: -9, gate: 0, breath: 0,
+  kick: { a: 0, t: -9 }, hat: { a: 0, t: -9 },
+  get active() { return RT() - this.lastActive < 1.6; },
+  get pulse() { return this.kick.a * Math.exp((this.kick.t - RT()) * 7); },
+  get shimmer() { return this.hat.a * Math.exp((this.hat.t - RT()) * 10); } };
 function RT() { return performance.now() / 1000; }   // real-time clock (independent of FPS limits)
-const BANDS = {
-  low:  { from: 0, to: 4,   thr: 0.10, ratio: 1.35, gap: 0.2,  hist: [], prev: 0, last: -9, val: 0, fh: [], peak: 0.2, norm: 0 },
-  mid:  { from: 6, to: 22,  thr: 0.05, ratio: 1.30, gap: 0.12, hist: [], prev: 0, last: -9, val: 0, fh: [], peak: 0.2, norm: 0 },
-  high: { from: 26, to: 56, thr: 0.03, ratio: 1.30, gap: 0.10, hist: [], prev: 0, last: -9, val: 0, fh: [], peak: 0.2, norm: 0 }
+const BANDS = {   // (hist / fh: ring buffers of the energy and the flux, hn / fn written so far)
+  low:  { from: 0, to: 4,   thr: 0.10, ratio: 1.35, gap: 0.2,  hist: new Float32Array(40), hn: 0, prev: 0, last: -9, val: 0, fh: new Float32Array(30), fn: 0, peak: 0.2, norm: 0 },
+  mid:  { from: 6, to: 22,  thr: 0.05, ratio: 1.30, gap: 0.12, hist: new Float32Array(40), hn: 0, prev: 0, last: -9, val: 0, fh: new Float32Array(30), fn: 0, peak: 0.2, norm: 0 },
+  high: { from: 26, to: 56, thr: 0.03, ratio: 1.30, gap: 0.10, hist: new Float32Array(40), hn: 0, prev: 0, last: -9, val: 0, fh: new Float32Array(30), fn: 0, peak: 0.2, norm: 0 }
 };
 const PREV_RAW = new Float32Array(128);
 function onAudio(arr) {
@@ -207,15 +216,16 @@ function onAudio(arr) {
     const b = BANDS[key]; let e = 0, n = 0;
     for (let i = b.from; i <= b.to; i++) { e += AUD.raw[i] + AUD.raw[64 + i]; n += 2; }
     e /= n;
-    let avg = e; if (b.hist.length) { avg = 0; for (const h of b.hist) avg += h; avg /= b.hist.length; }
-    b.hist.push(e); if (b.hist.length > 40) b.hist.shift();
+    const hk = Math.min(b.hn, 40); let avg = e; if (hk) { avg = 0; for (let i = 0; i < hk; i++) avg += b.hist[i]; avg /= hk; }
+    b.hist[b.hn++ % 40] = e;
     const thr = b.thr / sens, ratio = 1 + (b.ratio - 1) / sens;
     let flux = 0;
     for (let i = b.from; i <= b.to; i++) flux += Math.max(0, AUD.raw[i] - PREV_RAW[i]) + Math.max(0, AUD.raw[64 + i] - PREV_RAW[64 + i]);
     flux /= n;
-    let fm = 0, fs = 0; for (const f of b.fh) fm += f; fm /= Math.max(1, b.fh.length);
-    for (const f of b.fh) fs += (f - fm) * (f - fm); fs = Math.sqrt(fs / Math.max(1, b.fh.length));
-    b.fh.push(flux); if (b.fh.length > 30) b.fh.shift();
+    const fk = Math.min(b.fn, 30); let fm = 0, fs = 0;
+    for (let i = 0; i < fk; i++) fm += b.fh[i]; fm /= Math.max(1, fk);
+    for (let i = 0; i < fk; i++) fs += (b.fh[i] - fm) * (b.fh[i] - fm); fs = Math.sqrt(fs / Math.max(1, fk));
+    b.fh[b.fn++ % 30] = flux;
     const energyHit = e > thr && e > avg * ratio && e > b.prev * 1.04;
     const fluxHit = e > thr * 0.6 && flux > fm + fs * (1.6 / sens) && flux > 0.02 / sens;
     if ((energyHit || fluxHit) && RT() - b.last > b.gap) {
@@ -231,10 +241,82 @@ function onAudio(arr) {
   if (AUD.level > 0.012) { if (AUD.soundStart < 0 || !AUD.active) AUD.soundStart = RT(); AUD.lastActive = RT(); }
   else if (!AUD.active) AUD.soundStart = -1;
 }
-/* a beat: the light bars of the units on a run flash on it (units.js reads AUD.beat) */
+/* a detected beat. Low / mid: the tempo learns from it; unlocked, it flashes the lights at once (AUD.beat: the light bars
+   swap sides, units.js), locked, TEMPO fires on its grid instead (a beat off the grid only pulses). High: the shimmer. */
 function onBeat(band, strength) {
   if (paused) return;
-  if (band === 'low' || band === 'mid') AUD.beat = T;
+  const a = clamp(0.45 + (strength - 1) * 0.35, 0.45, 1);
+  if (band === 'high') { AUD.hat.a = Math.max(AUD.shimmer, a * 0.8); AUD.hat.t = RT(); return; }
+  const was = TEMPO.locked, onGrid = TEMPO.onset(RT(), a);
+  if (!was) beatHit(a, false);
+  else if (!onGrid) kickPulse(a * 0.7);
+}
+function kickPulse(a) { AUD.kick.a = Math.max(AUD.pulse, a); AUD.kick.t = RT(); }
+let beatLightI = 0;
+function beatHit(a, down) {   // the beat reaches the lights: the bars swap, the pulse, a red / blue flash on the road by a unit with its lights on
+  AUD.beat = T; kickPulse(a);
+  const fx = CFG.musicFx / 100 * AUD.gate; if (fx <= 0) return;
+  const lit = MOVERS.filter(u => u.lights && u.state !== 'turnout' && u.model.group.visible); if (!lit.length) return;   // (out on the street, not in its bay)
+  const u = lit[beatLightI++ % lit.length];
+  _bl.set(u.pos.x, 3, u.pos.z); FX.lights.flash(_bl, (down ? 1.4 : 0.9) * a * fx, 0.22, beatLightI % 2 ? 0xff3020 : 0x3060ff);
+}
+const _bl = new V3();
+/* ---- tempo: the beat's period and phase from the onsets, so the lights keep time through a break and come a little
+   ahead of the analysis (WE's spectrum arrives ~30×/s, a little late: LEAD). The period: the commonest interval between
+   any two of the last 12 onsets, folded into 80–200 bpm; locked while ≥ 60 % of the onsets sit on its grid. ---- */
+const TEMPO_H = new Float32Array(45);
+const TEMPO = { ons: new Float64Array(12), n: 0, i: 0, period: 0, next: 0, conf: 0, last: -9, amp: 0.6, count: 0, LEAD: 0.05,
+  get locked() { return this.conf >= 0.6 && this.period > 0; },
+  onset(t, a) {   // → whether it fell on the grid (locked)
+    if (t - this.last < 0.1) return true;   // (the kick and the snare together: one)
+    this.last = t; this.ons[this.i] = t; this.i = (this.i + 1) % 12; this.n = Math.min(12, this.n + 1);
+    this.amp += (a - this.amp) * 0.3;
+    const was = this.locked, P0 = this.period; this.estimate(t);
+    if (!this.locked) return false;
+    const P = this.period;
+    if (!was || Math.abs(P - P0) > 0.02 * P) { if (!was) this.count = 0; this.next = t + P; return true; }   // (locked anew / a new tempo: the grid from this onset)
+    const g = this.next - P * Math.round((this.next - t) / P), e = t - g;   // (its grid beat: the next one, or one already fired)
+    if (Math.abs(e) > 0.2 * P) return false;
+    this.next += e * 0.35; return true;   // (the phase follows)
+  },
+  estimate(t) {
+    if (this.n < 6) { this.conf = 0; return; }
+    TEMPO_H.fill(0);
+    for (let i = 0; i < this.n; i++) for (let j = i + 1; j < this.n; j++) {
+      const d = Math.abs(this.ons[i] - this.ons[j]); if (d < 0.28 || d > 2.6) continue;
+      for (let m = 1; m <= 6; m++) { const x = d / m; if (x < 0.3) break; if (x >= 0.75) continue; const k = Math.floor((x - 0.3) / 0.01); TEMPO_H[k] += 1 / m; if (k > 0) TEMPO_H[k - 1] += 0.4 / m; if (k < 44) TEMPO_H[k + 1] += 0.4 / m; }
+    }
+    let best = 0; for (let k = 1; k < 45; k++) if (TEMPO_H[k] > TEMPO_H[best]) best = k;
+    if (!TEMPO_H[best]) { this.conf = 0; return; }
+    let sw = 0, sx = 0; const c = 0.3 + (best + 0.5) * 0.01;   // (refined: the folded intervals near it, averaged)
+    for (let i = 0; i < this.n; i++) for (let j = i + 1; j < this.n; j++) {
+      const d = Math.abs(this.ons[i] - this.ons[j]), m = Math.round(d / c); if (m < 1 || m > 6) continue;
+      const x = d / m; if (Math.abs(x - c) < 0.015) { sw += 1 / m; sx += x / m; }
+    }
+    const P = sw ? sx / sw : c; let on = 0;
+    for (let i = 0; i < this.n; i++) { const f = (t - this.ons[i]) / P; if (Math.abs(f - Math.round(f)) < 0.12) on++; }
+    this.conf = on / this.n;
+    if (Math.abs(P - this.period) > 0.02 * P || !this.period) this.period = P; else this.period += (P - this.period) * 0.2;
+  },
+  update(dt) {
+    AUD.gate += ((LOAD.music ? 1 : 0) - AUD.gate) * Math.min(1, dt * 1.2);
+    AUD.breath += (BANDS.mid.norm * AUD.gate - AUD.breath) * Math.min(1, dt * 4);
+    if (!this.locked) return;
+    const now = RT();
+    if (!AUD.active || now - this.last > 8 * this.period) { this.conf = 0; this.n = 0; return; }   // (silence, or no beat for 8: unlocked)
+    if (now + this.LEAD < this.next) return;
+    this.count++; beatHit(this.amp * (this.count % 4 === 1 ? 1 : 0.8), this.count % 4 === 1);
+    this.next += this.period; if (this.next < now) this.next = now + this.period;
+  } };
+/* the beat on the lights: the light bars' lit segments glow up (shared LB_MATS), at night the windows breathe with the
+   mids and the unlit signs catch the highs. (The glow points and the pads: updateLights.) The base values: updateEnvironment. */
+let signK = 1, signMus = -1;
+function musicLights() {
+  const fx = CFG.musicFx / 100 * AUD.gate, p = AUD.pulse * fx;
+  for (const c in LB_MATS) LB_MATS[c][1].emissiveIntensity = 1 + 1.4 * p;
+  CITY.winMat.emissive.setHex(0xffc27a).multiplyScalar(0.75 * ENV.lightsOn * (1 + 0.3 * AUD.breath * fx));
+  const s = Math.round(AUD.shimmer * fx * ENV.night * 20) / 20;
+  if (s !== signMus) { signMus = s; for (const g of CITY.signs) g.mat.color.setScalar(Math.min(1, signK + 0.4 * s)); }
 }
 /* Browser-only demo beat (controlled from the settings panel) */
 const DEMO = { on: false, bpm: 124, level: 1, pauses: true, notifyUntil: 0 };
@@ -315,6 +397,14 @@ function updateMeter() {
   }
 }
 
+/* the beat on the panel: the 911 badge and the stripe light up (a CSS variable on just those two, written only when it changes) */
+let beatEls = null, beatK = -1;
+function beatUI() {
+  const k = CFG.showPanel ? Math.min(1, Math.round(AUD.pulse * CFG.musicFx / 100 * AUD.gate * 10) / 10) : 0;
+  if (k === beatK) return; beatK = k;
+  beatEls = beatEls || document.querySelectorAll('#panel .badge, #panel .stripe'); for (const e of beatEls) e.style.setProperty('--beat', k);
+}
+
 /* ---- main loop ---- */
 let frameDue = 0;
 function frame(ms) {
@@ -351,6 +441,7 @@ const TIME_SCALE = Math.max(1, Math.round(parseFloat(QS.get('ts') || '1')));
 let splash = document.getElementById('splash');
 function step(dt) {
   T += dt;
+  TEMPO.update(dt);   // (first: a beat due now reaches the light bars this step)
   if (splash && T > 3.2) { const s = splash; splash = null; s.classList.add('off'); setTimeout(() => s.remove(), 700); }
   if (CFG.camRotate) { camAz += CFG.camDir * CFG.camSpeed * DEG * dt; updateCameraPose(); }
   CITY.update(dt);
@@ -375,10 +466,11 @@ function step(dt) {
   FX.lights.update(dt, 0.6 + ENV.night * 0.8);
   TERRAIN.update(dt);
   updateLights();
+  musicLights();
 
   envTimer -= dt; if (envTimer <= 0) { envTimer = 2; updateEnvironment(); TRAFFIC.tidy(); }
   uiTimer -= dt; if (uiTimer <= 0) { uiTimer = 0.25; updateUI(); TERM.update(); }
-  meterTimer -= dt; if (meterTimer <= 0) { meterTimer = 0.05; updateMeter(); }
+  meterTimer -= dt; if (meterTimer <= 0) { meterTimer = 0.05; updateMeter(); beatUI(); }
 }
 
 init();

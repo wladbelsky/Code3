@@ -103,6 +103,14 @@
 				"max": 300,
 				"value": 100
 			},
+			"musiceffects": {
+				"order": 12,
+				"text": "Light effects on the beat, %",
+				"type": "slider",
+				"min": 0,
+				"max": 200,
+				"value": 100
+			},
 			"callfrequency": {
 				"order": 11,
 				"text": "Calls when it is quiet (0 = none)",

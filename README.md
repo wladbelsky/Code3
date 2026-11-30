@@ -137,7 +137,14 @@ last radio lines and the load.
 The music doesn't start a fight here: it sets how busy the town is. The longer and louder it plays, the higher the
 **LOAD** on the panel (ROUTINE → BUSY → HEAVY → SURGE): it builds over a couple of minutes and calms down over a few in
 silence. A heavy load means calls several times as often, up to six open at once, bigger ones (structure fires,
-crashes with people trapped), more units from the neighbouring districts passing through and more traffic.
+crashes with people trapped), more units from the neighbouring districts passing through and more traffic. Music in a
+quiet town brings the first call within about 20 seconds.
+
+The beat shows on the lights a few seconds into a track: the light bars swap sides on it and flare, a red or blue flash
+lights the road by a unit on a run, the helipads' edge lights pulse, at night the windows breathe with the mids and the
+signs catch the hi-hats, and the panel's 911 badge and stripe light up. The wallpaper learns the tempo, so the lights
+keep time through a break and come a touch ahead of the analysis. Property **Light effects on the beat** (0 … 200 %; 0
+keeps only the light bars swapping on the beat).
 
 ## Browser preview
 

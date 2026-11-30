@@ -26,6 +26,7 @@ const CFG = {
   lat: 41.5,          // sun latitude (fixed, not a user setting)
   lon: -new Date().getTimezoneOffset() / 4,   // longitude estimated from the PC time zone (15° per hour)
   sens: 100,          // audio sensitivity, %
+  musicFx: 100,       // the beat's light effects (the bars' pulse, the glow, the pads, windows, signs, the panel), %
   calls: 5,           // how often calls come in when it is quiet (0 = never)
   peds: 60,           // pedestrians on the sidewalks by day (a concept: js/peds.js; 0 = none)
   traffic: 16,        // civilian cars on the streets by day (fewer at night, more under load; 0 = none, up to CIV_MAX)
