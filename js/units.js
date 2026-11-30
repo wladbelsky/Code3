@@ -380,6 +380,14 @@ class Unit {
         }
         continue;
       }
+      if (o.v < 0.5 && o.latOff < -0.3) {   // standing out on the centre line (waiting for a car it passes): its body is in the way whoever's turn it is — by it, not through it
+        const e = o.len / 2 - o.wid / 2, ec = Math.cos(o.yaw) * e, es = Math.sin(o.yaw) * e, Rb = (this.wid + o.wid) / 2 + 0.1; let hit = false;
+        for (let k = 2; k <= hkOf(this) && w.s + k <= w.len && !hit; k += 1.5) {
+          const p = this.wayAt(w, k);
+          if (Math.hypot(p.x - o.pos.x - ec, p.z - o.pos.z - es) < Rb || Math.hypot(p.x - o.pos.x, p.z - o.pos.z) < Rb || Math.hypot(p.x - o.pos.x + ec, p.z - o.pos.z + es) < Rb) { const c = Math.sqrt(7 * Math.max(0, k - this.len / 2 - Rb)); if (c < cap) { cap = c; this.yieldTo = o; } this.bodyBlocked = true; hit = true; }
+        }
+        if (hit) continue;
+      }
       pts.push(o.pos.x, o.pos.z, 0);
       const hj = clamp(o.v * 3, 12, 45), hk = hkOf(this);   // ~3 s ahead for both; its own at least its stopping distance
       const olo = o.passing ? -LANE_OFF : (o.latOff || 0);   // (where it really drives: out on the centre line while passing)

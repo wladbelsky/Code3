@@ -98,10 +98,10 @@ test('room on the sidewalks: walkers keep apart (far fewer close pairs than with
   test.setTimeout(4 * 60 * 1000);
   await wp.boot({ query: '?hour=12&peds=150' });
   const r = await wp.run(() => {
-    const count = (sec) => { let walk = 0, wait = 0;
+    const count = (sec) => { let walk = 0, wait = 0;   // (walking pairs on the move: a queue held up behind a unit parked across the sidewalk is not what this measures)
       for (let s = 0; s < sec; s++) { __t.sim(1);
         const L = PEDS.list.slice(0, PEDS.n).filter(p => p.e && (p.st === 'walk' || p.st === 'wait'));
-        for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) if (Math.hypot(L[i].x - L[j].x, L[i].z - L[j].z) < 0.45) { if (L[i].st === 'walk' && L[j].st === 'walk') walk++; if (L[i].st === 'wait' && L[j].st === 'wait') wait++; } }
+        for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) if (Math.hypot(L[i].x - L[j].x, L[i].z - L[j].z) < 0.45) { if (L[i].st === 'walk' && L[j].st === 'walk' && L[i].v + L[j].v > 0.1) walk++; if (L[i].st === 'wait' && L[j].st === 'wait') wait++; } }
       return { walk, wait }; };
     __t.sim(60); const on = count(200);
     PEDS.sep = () => {}; const off = count(200);
@@ -116,7 +116,7 @@ test('a house fire shuts its sidewalk (nobody turns into it), onlookers watch it
   await wp.boot({ query: '?hour=12&peds=150' });
   const r = await wp.run(() => {
     CFG.calls = 0; __t.sim(30);
-    let c = null; for (let i = 0; i < 20 && !(c && c.scene instanceof FireScene); i++) { if (c) { if (c.scene) c.scene.close(); DISPATCH.calls.length = 0; } c = DISPATCH.newCall('structure'); }
+    let c = null; for (let i = 0; i < 40 && !(c && c.scene instanceof FireScene && Math.abs(c.site.house.z) < 100); i++) { if (c) { if (c.scene) c.scene.close(); DISPATCH.calls.length = 0; } c = DISPATCH.newCall('structure'); }   // (a house on an inner row: an outer one sees few passers-by, and they come the long way round)
     const E = PEDS.scenes.find(E => E.S === c.scene), shut = E.shut.length;
     let into = 0, near = 0, maxW = 0, facing = true; const prev = new Map();
     for (let s = 0; s < 150 * 20; s++) {

@@ -83,3 +83,27 @@ test('crews stand by their units on scene and are gone when the units leave', as
   const done = await wp.until(() => DISPATCH.calls[0].status === 'closed' && CREW.used.every(u => !u), 500);
   expect(done.done).toBe(true);
 });
+
+test('crews are the walkers\' seven-box figure: drawn only up to the furthest one taken, in their service\'s clothes, the nozzle crew holding the hose forward', async ({ wp }) => {
+  await wp.boot();
+  const r = await wp.run(() => {
+    CFG.calls = 0; CREW.clear(); const A = CREW.mesh.instanceMatrix.array, B = 7 * 16, c = new THREE.Color();
+    const a = CREW.take('fire', 10, 60, 0, 'nozzle'), b = CREW.take('ems', 12, 60, 0), d = CREW.take('pd', 14, 60, 0);
+    const all = [a, b, d].every(i => [...Array(7).keys()].every(k => A[i * B + k * 16 + 15] === 1)), count1 = CREW.mesh.count;
+    CREW.mesh.getColorAt(a * 7 + 6, c); const helmet = c.getHex(); CREW.mesh.getColorAt(b * 7 + 3, c); const sleeve = c.getHex();
+    const armUp = A[a * B + 3 * 16 + 13] - A[a * B + 2 * 16 + 13];   // (the arm's middle against the torso's: held forward, not hanging)
+    const armHang = A[b * B + 3 * 16 + 13] - A[b * B + 2 * 16 + 13], fwd = A[a * B + 3 * 16 + 14] - 60;   // (yaw 0 faces +z)
+    CREW.drop(d); const count2 = CREW.mesh.count, gone = A.slice(d * B, (d + 1) * B).every(v => v === 0);
+    CREW.clear();
+    return { all, count1, count2, gone, helmet, sleeve, armUp, armHang, fwd, count3: CREW.mesh.count };
+  });
+  expect(r.all).toBe(true);
+  expect(r.count1).toBe(3 * 7);
+  expect(r.count2).toBe(2 * 7);
+  expect(r.count3).toBe(0);
+  expect(r.gone).toBe(true);
+  expect(r.helmet).toBe(0xe8c020);
+  expect(r.sleeve).toBe(0xe4e6ea);
+  expect(r.armUp).toBeGreaterThan(r.armHang + 0.15);
+  expect(r.fwd, 'the hose toward where it faces').toBeGreaterThan(0.2);
+});

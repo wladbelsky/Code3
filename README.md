@@ -114,7 +114,8 @@ position, **Calls when it is quiet** (how often calls come in without music).
   runner. Caught, he goes down on his knees; a little later both walk to the car and it takes him to the station.
 - **Crashes**: two wrecks near the crossing, steam from a radiator, cones; **car fires** burn until the engine's water
   puts them out and the car is left charred.
-- **Crews** stand by their units: firefighters, EMTs, officers.
+- **Crews** stand by their units: firefighters in tan turnout gear and yellow helmets (the nozzle crew holding the line toward
+  the house), EMTs in navy with white sleeves, officers in dark uniforms and caps.
 - **Onlookers**: the sidewalk in front of a burning house (and a crash's corner) is closed to people walking by — they turn
   back or cross over — and a few neighbours and passers-by stop to watch from across the street, some holding up a phone.
 - **Transports**: medics take patients to the hospital's ER (in under the canopy), wait there a while and come home.

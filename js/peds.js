@@ -9,7 +9,9 @@
    Rules — the pedestrians' side only, vehicles know nothing of them (yet):
    - stepping off the curb (`canCross`): at the signals only on the green of the traffic alongside, with time to get
      over; anywhere, only when no vehicle's way comes over the crosswalk before it is across (cars that still have to
-     stop at their stop sign take longer; cars held by the red don't count) and no unit with lights is coming near;
+     stop at their stop sign take longer; cars held by the red don't count; a long one's back half still over it counts, and its way
+     is taken 1.8 m wider — the tail swings out in a turn) and no unit with lights is coming near; already beside a standing one on
+     the crosswalk (not under it: `inBody`), a figure stands and backs off rather than walk on through it;
    - on the way (`zone`): it stops short of a moving vehicle's path (the next metres of its Way) and of a unit about
      to pull out of its bay, hurries on if it is in that path itself, runs if the light turned red on it; round a
      vehicle standing half on the sidewalk it goes by on the building side; shut in for long, it turns back.
@@ -59,6 +61,7 @@ const _pt1 = { x: 0, z: 0, h: 0, v: 0 }, _pt2 = { x: 0, z: 0, h: 0, v: 0 };
 const PED_HAIR = [0x1a1410, 0x3a2a1a, 0x6a4a2a, 0xb89858, 0x8a8a8a, 0xa03a1e, 0x24364e, 0xb03030];   // (the last two: caps)
 function pedRng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 const _pv = new THREE.Vector3(), _pc = new THREE.Color();
+const PED_MAT = sharedMat(0xffffff);   // (the walkers', the umbrellas' and the crews' one material: one program)
 const PED_DOORS = [];
 const PED_SLOTS = [[-0.3, -0.3], [0.5, -0.3], [-0.3, 0.5], [1.2, -0.3], [-0.3, 1.2], [0.5, 0.5], [1.2, 0.5], [0.5, 1.2], [1.2, 1.2]];   // (a corner's square: ×(qx, qz) off the corner; negative: toward the kerb — 1.2 m back from it, clear of a long unit's corner)
 /* the goals' kinds by the hour: [from hour, weights]; school only while it starts, the plaza's shops 8–21 (the gas station's always) */
@@ -68,6 +71,36 @@ const PED_GOALS = [[0, { home: 1, hosp: 0.12, shop: 0.04, park: 0.02 }], [6, { s
 /* where people come out from by the hour (never the park: it is walked into from the streets) */
 const PED_FROM = [[0, { home: 0.5, hosp: 0.4, shop: 0.1 }], [6, { home: 1, hosp: 0.1, shop: 0.05 }], [9, { home: 0.5, shop: 0.4, hosp: 0.15, office: 0.1 }],
   [14.5, { school: 0.8, home: 0.3, shop: 0.3, hosp: 0.1 }], [16.5, { shop: 0.5, office: 0.2, hosp: 0.1, home: 0.3, school: 0.04 }], [22, { home: 0.5, hosp: 0.4, shop: 0.1 }]];
+
+/* ---- the seven-box figure, into any InstancedMesh's matrices (the walkers, the reserved roles, the crews: CREW) ----
+   a box: a pivot (ahead, up, to the right of its feet), swung by th about its side-to-side axis, the box's middle `down` below the pivot */
+function pedBox(A, k, p, c, s, lx, ly, lz, th, down, sx, sy, sz) {
+  const ct = Math.cos(th), st = Math.sin(th), H = p.h;
+  const Xx = c * ct, Xy = st, Xz = s * ct, Yx = -c * st, Yy = ct, Yz = -s * st;
+  A[k] = Xx * sx * H; A[k + 1] = Xy * sx * H; A[k + 2] = Xz * sx * H; A[k + 3] = 0;
+  A[k + 4] = Yx * sy * H; A[k + 5] = Yy * sy * H; A[k + 6] = Yz * sy * H; A[k + 7] = 0;
+  A[k + 8] = -s * sz * H; A[k + 9] = 0; A[k + 10] = c * sz * H; A[k + 11] = 0;
+  A[k + 12] = p.x + (c * lx - s * lz - Yx * down) * H; A[k + 13] = p.y + (ly - Yy * down) * H; A[k + 14] = p.z + (s * lx + c * lz - Yz * down) * H; A[k + 15] = 1;   // (w: zeroed while inside — without it a figure out of a door again was not drawn)
+}
+/* the figure at k (its first box's offset in A): legs, torso, arms, head, hair / hat. p: x, z, yaw (facing cos / sin), ph / amp
+   (the stride), v, h (height), st ('in': nothing drawn), win (a winter jacket), phone, uOn (an umbrella), kneel, arms (both arms'
+   swing, e.g. a hose held forward), hat ('helmet' / 'cap') */
+function pedPose(A, k, p) {
+  if (p.st === 'in') { A.fill(0, k, k + PED_PARTS * 16); return; }   // (inside: nothing drawn)
+  const c = Math.cos(p.yaw), s = Math.sin(p.yaw), sw = Math.sin(p.ph) * p.amp, lean = p.v > 2.2 ? -0.2 : p.arms ? -0.12 : -0.03, sh = -Math.sin(lean) * 0.59;
+  p.y = p.kneel ? -0.42 : -0.84 * (1 - Math.cos(sw));   // (both feet on the ground at full stride; down on the knees: half the legs in the ground)
+  pedBox(A, k, p, c, s, 0, 0.84, -0.115, sw, 0.42, 0.21, 0.84, 0.2); k += 16;
+  pedBox(A, k, p, c, s, 0, 0.84, 0.115, -sw, 0.42, 0.21, 0.84, 0.2); k += 16;
+  const W = p.win ? 1.15 : 1, aw = p.win ? 0.17 : 0.15;   // (a winter jacket: wider, longer, thicker sleeves)
+  pedBox(A, k, p, c, s, 0, 0.84, 0, lean, -0.31, 0.27 * W, 0.62 * W, 0.48 * W); k += 16;
+  pedBox(A, k, p, c, s, sh, 1.43, -0.315 * W, p.kneel ? 2.9 : p.arms || (p.phone && p.st === 'watch' ? 2.4 : -sw * 0.8), 0.28, aw, 0.6, aw); k += 16;   // (hands on the head; a phone held up: the arm forward and up)
+  pedBox(A, k, p, c, s, sh, 1.43, 0.315 * W, p.kneel ? 2.9 : p.arms || (p.uOn ? 2.75 : sw * 0.8), 0.28, aw, 0.6, aw); k += 16;   // (an umbrella: the arm up)
+  pedBox(A, k, p, c, s, 0, 0.84, 0, lean, -0.765, 0.25, 0.25, 0.25); k += 16;
+  if (p.hat === 'helmet') pedBox(A, k, p, c, s, -0.02, 0.84, 0, lean, -0.9, 0.36, 0.15, 0.34);   // (a fire helmet: wide, the brim out)
+  else if (p.hat === 'cap') pedBox(A, k, p, c, s, 0.03, 0.84, 0, lean, -0.875, 0.33, 0.1, 0.27);   // (a peaked cap: the peak forward)
+  else if (p.win) pedBox(A, k, p, c, s, -0.01, 0.84, 0, lean, -0.875, 0.29, 0.2, 0.29);   // (a knit hat)
+  else pedBox(A, k, p, c, s, -0.02, 0.84, 0, lean, -0.85, 0.28, 0.12, 0.28);
+}
 
 const PEDS = {
   mesh: null, umb: null, umbOwner: [], umbOpen: false, dressed: null, list: [], n: 0, max: 0, nodes: [], edges: [], rnd: null, veh: [], manT: 0, doors: PED_DOORS, trips: 0, road: [], gen: 0, sepT: 0, bk: [], scenes: [], roles: [],
@@ -87,7 +120,7 @@ const PEDS = {
       this.max = Math.max(PED_MAX, Math.round(CFG.peds) || 0);
       this.graph();
       this.buildDoors();
-      const mat = sharedMat(0xffffff), mesh = this.mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), mat, (PED_RES + this.max) * PED_PARTS);
+      const mat = PED_MAT, mesh = this.mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), mat, (PED_RES + this.max) * PED_PARTS);
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); mesh.castShadow = true; mesh.frustumCulled = false;
       const c = new THREE.Color(), A = mesh.instanceMatrix.array; A.fill(0);
       for (let j = 0; j < this.max; j++) {
@@ -271,12 +304,13 @@ const PEDS = {
         if (!e.sig) pen = 2.5;                                       // it stops at its stop sign first
         else if (horiz ? Math.abs(rx) < 4.5 && Math.abs(hs) > 0.9 && rz * hs < 0 : Math.abs(rz) < 4.5 && Math.abs(hc) > 0.9 && rx * hc < 0) continue;   // on the road it crosses: held by the red
       }
-      const hw = o.wid / 2 + 1.3, sEnd = w.s + D; let hit = -1;
-      for (let i = this.wayIdx(w); i < w.n && w.S[i] <= sEnd; i++) {
+      const hw = o.wid / 2 + 1.3 + (o.len > 7 ? 1.8 : 0), sEnd = w.s + D; let hit = null;   // (a long one: its tail swings wide in a turn by the crosswalk)
+      let i0 = this.wayIdx(w); while (i0 > 0 && w.S[i0] > w.s - o.len / 2 - 1.5) i0--;   // (from its tail: a long one's back half may still be over the crosswalk)
+      for (let i = i0; i < w.n && w.S[i] <= sEnd; i++) {
         const ux = Math.abs(w.X[i] - e.cx), uz = Math.abs(w.Z[i] - e.cz);
         if (horiz ? ux < hl && uz < hw : uz < hl && ux < hw) { hit = w.S[i] - w.s; break; }
       }
-      if (hit >= 0 && Math.max(0, hit - o.len / 2) / (pen ? Math.max(v * 0.6, 4) : Math.max(v, 5)) + pen < tNeed) return false;
+      if (hit !== null && Math.max(0, hit - o.len / 2) / (pen ? Math.max(v * 0.6, 4) : Math.max(v, 5)) + pen < tNeed) return false;
     }
     return true;
   },
@@ -294,6 +328,11 @@ const PEDS = {
       for (let i = this.wayIdx(w), sEnd = w.s + reach; i < w.n && w.S[i] <= sEnd; i++) { const ux = x - w.X[i], uz = z - w.Z[i]; if (ux * ux + uz * uz < hw * hw) return 1; }
     }
     return r;
+  },
+  /* inside a vehicle's outline itself (not only the margin round it) */
+  inBody(p) {
+    for (const o of p.near) { if (!o.model.group.visible) continue; const dx = p.x - o.pos.x, dz = p.z - o.pos.z, c = Math.cos(o.pos.h), s = Math.sin(o.pos.h); if (Math.abs(dx * c + dz * s) < o.len / 2 + 0.15 && Math.abs(-dx * s + dz * c) < o.wid / 2 + 0.15) return true; }
+    return false;
   },
   tick(p, dt) {
     if (p.st === 'in') { if ((p.t -= dt) <= 0) { const D = p.nextDoor || this.pickDoor(PED_FROM, p.door), G = p.nextGoal; p.nextDoor = p.nextGoal = null; p.x = D.pts[0][0]; p.z = D.pts[0][1]; p.yaw = Math.atan2(D.pts[1][1] - p.z, D.pts[1][0] - p.x); this.leave(p, D, G); } return; }
@@ -351,9 +390,10 @@ const PEDS = {
       if (cross && e.sig && CITY.signal(e.go) === 'r') vt = Math.max(vt, PED_RUN);   // (the light turned on it)
       let b = p.near.length ? this.zone(p, p.x + e.dx * 0.9, p.z + e.dz * 0.9) : 0;
       if (b === 2 && (p.esc -= dt) > 0 && this.zone(p, p.x, p.z) === 2) { b = 0; vt = Math.min(vt, 0.8); }   // (getting out from beside a standing one: on, slowly)
-      if (b === 1) { if (this.zone(p, p.x, p.z) === 1) { if (cross) vt = Math.max(vt, PED_RUN); else { vt = 0.6; oT = 1.3; p.ovT = 0; p.dash = 0.6; } } else vt = 0; }   // (in the path itself: out of it — over the crosswalk, or quickly aside to the building side)
+      // (in the path itself: out of it — over the crosswalk (back, if on over runs into it), or quickly aside to the building side)
+      if (b === 1) { if (this.zone(p, p.x, p.z) === 1) { if (cross) { vt = Math.max(vt, PED_RUN); if (this.zone(p, p.x + e.dx * 1.6, p.z + e.dz * 1.6) && !this.zone(p, p.x - e.dx * 1.6, p.z - e.dz * 1.6) && !(T - p.escRev < 3)) { p.e = e = e.rev; p.s = e.len - p.s; p.blk = 0; p.tgt = this.ahead(p.goal, e, p.s); p.escRev = T; } } else { vt = 0.6; oT = 1.3; p.ovT = 0; p.dash = 0.6; } } else vt = 0; }   // (in the path itself: out of it — over the crosswalk, or quickly aside to the building side)
       else if (b === 2) {
-        vt = 0; if (cross) { if (this.zone(p, p.x, p.z) === 2) { vt = 0.8; p.esc = 1.5; } }   // (under one already: on over, not to and fro beneath it)
+        vt = 0; if (cross) { if (this.inBody(p)) { vt = 0.8; p.esc = 1.5; } }   // (under one already: on over, not to and fro beneath it — only beside it: it stands, and backs off the crosswalk below)
         else { p.det = 1.5; if (this.zone(p, p.x, p.z) === 2) {   // (already beside / under it — parked over it at code 3, or swung in: back out the way it came, not on along it)
           if (e.rev && !(T - p.escRev < 10)) { p.e = e = e.rev; p.s = e.len - p.s; p.blk = 0; p.tgt = this.ahead(p.goal, e, p.s); p.escRev = T; }   // (once, not to and fro)
           vt = 0.8; p.esc = 2.5; } }   // (already beside / under it — parked over it at code 3, or swung in: out along the building side, not frozen there)
@@ -382,31 +422,7 @@ const PEDS = {
     }
     return yt;
   },
-  /* a box of the figure into the instance buffer: a pivot (ahead, up, to the right of its feet), swung by th about its
-     side-to-side axis, the box's middle `down` below the pivot */
-  box(k, p, c, s, lx, ly, lz, th, down, sx, sy, sz) {
-    const A = this.mesh.instanceMatrix.array, ct = Math.cos(th), st = Math.sin(th), H = p.h;
-    const Xx = c * ct, Xy = st, Xz = s * ct, Yx = -c * st, Yy = ct, Yz = -s * st;
-    A[k] = Xx * sx * H; A[k + 1] = Xy * sx * H; A[k + 2] = Xz * sx * H;
-    A[k + 4] = Yx * sy * H; A[k + 5] = Yy * sy * H; A[k + 6] = Yz * sy * H;
-    A[k + 8] = -s * sz * H; A[k + 9] = 0; A[k + 10] = c * sz * H;
-    A[k + 12] = p.x + (c * lx - s * lz - Yx * down) * H; A[k + 13] = p.y + (ly - Yy * down) * H; A[k + 14] = p.z + (s * lx + c * lz - Yz * down) * H; A[k + 15] = 1;   // (w: zeroed while inside — without it a figure out of a door again was not drawn)
-  },
-  pose(p) {
-    if (p.st === 'in') { this.mesh.instanceMatrix.array.fill(0, p.i * PED_PARTS * 16, (p.i + 1) * PED_PARTS * 16); return; }   // (inside: nothing drawn)
-    const c = Math.cos(p.yaw), s = Math.sin(p.yaw), sw = Math.sin(p.ph) * p.amp, lean = p.v > 2.2 ? -0.2 : -0.03, sh = -Math.sin(lean) * 0.59;
-    p.y = p.kneel ? -0.42 : -0.84 * (1 - Math.cos(sw));   // (both feet on the ground at full stride; down on the knees: half the legs in the ground)
-    let k = p.i * PED_PARTS * 16;
-    this.box(k, p, c, s, 0, 0.84, -0.115, sw, 0.42, 0.21, 0.84, 0.2); k += 16;
-    this.box(k, p, c, s, 0, 0.84, 0.115, -sw, 0.42, 0.21, 0.84, 0.2); k += 16;
-    const W = p.win ? 1.15 : 1, aw = p.win ? 0.17 : 0.15;   // (a winter jacket: wider, longer, thicker sleeves)
-    this.box(k, p, c, s, 0, 0.84, 0, lean, -0.31, 0.27 * W, 0.62 * W, 0.48 * W); k += 16;
-    this.box(k, p, c, s, sh, 1.43, -0.315 * W, p.kneel ? 2.9 : p.phone && p.st === 'watch' ? 2.4 : -sw * 0.8, 0.28, aw, 0.6, aw); k += 16;   // (hands on the head; a phone held up: the arm forward and up)
-    this.box(k, p, c, s, sh, 1.43, 0.315 * W, p.kneel ? 2.9 : p.uOn ? 2.75 : sw * 0.8, 0.28, aw, 0.6, aw); k += 16;   // (an umbrella: the arm up)
-    this.box(k, p, c, s, 0, 0.84, 0, lean, -0.765, 0.25, 0.25, 0.25); k += 16;
-    if (p.win) this.box(k, p, c, s, -0.01, 0.84, 0, lean, -0.875, 0.29, 0.2, 0.29);   // (a knit hat)
-    else this.box(k, p, c, s, -0.02, 0.84, 0, lean, -0.85, 0.28, 0.12, 0.28);
-  },
+  pose(p) { pedPose(this.mesh.instanceMatrix.array, p.i * PED_PARTS * 16, p); },
   update(dt) {
     const V = this.veh; V.length = 0;
     for (const o of MOVERS) if (o.model.group.visible) V.push(o);
@@ -452,7 +468,12 @@ const PEDS = {
     if (!w || w.rev || !this.road.length || w.len - w.s < 1) { o.pedT = 0; return 99; }   // (there: it stands, it does not wait)
     if (o.pedIgnore > T) {   // (T: the sim's clock) held too long: it creeps on, its way taken as clear — but not into one right at its bumper
       o.pedT = 0; const c = Math.cos(o.pos.h), sn = Math.sin(o.pos.h);
-      for (const p of this.road) { const dx = p.x - o.pos.x, dz = p.z - o.pos.z, al = dx * c + dz * sn; if (al > o.len / 2 - 3 && al < o.len / 2 + 1.5 && Math.abs(-dx * sn + dz * c) < o.wid / 2 + 1.2) return 0; }
+      const i0 = this.wayIdx(w), hw = o.wid / 2 + 0.8;
+      for (const p of this.road) {
+        const dx = p.x - o.pos.x, dz = p.z - o.pos.z, al = dx * c + dz * sn; if (Math.abs(dx) > o.len + 6 || Math.abs(dz) > o.len + 6) continue;
+        if (al > o.len / 2 - 3 && al < o.len / 2 + 1.5 && Math.abs(-dx * sn + dz * c) < o.wid / 2 + 1.2) return 0;
+        for (let i = i0; i < w.n && w.S[i] <= w.s + o.len / 2 + 2.5; i++) if (w.S[i] >= w.s + o.len / 2 - 1.5 && Math.hypot(w.X[i] - p.x, w.Z[i] - p.z) < hw) return 0;   // (nor where its nose turns to in the next metres)
+      }
       return 99;
     }
     const v = Math.max(0, o.v), reach = o.len / 2 + v * v / 5 + 5, R = reach + 4, hw = o.wid / 2 + 0.9 + (o.len > 7 ? 0.7 : 0), hw2 = hw * hw, from = w.s + o.len / 2 - 0.4;   // (a long one sweeps wider in a turn)

@@ -63,7 +63,7 @@ class FireScene {
       if (u.aid) aidOn = true;
       if (u.type === 'engine' && eng < this.yards.length) {
         const i = eng++, y = this.yards[i], tg = this.targets[i], ak = 'e' + i;
-        if (this.crews[i] == null) this.crews[i] = CREW.take('fire', y.x, y.z, Math.atan2(tg.x - y.x, tg.z - y.z));
+        if (this.crews[i] == null) this.crews[i] = CREW.take('fire', y.x, y.z, Math.atan2(tg.x - y.x, tg.z - y.z), 'nozzle');
         _sp.set(y.x, 1.2, y.z); waterArc(_sp, tg, this.acc[ak] || (this.acc[ak] = {}), dt, 26); streams++;
       } else if (u.type === 'ladder' && (!u.aid || Math.hypot(u.pos.x - this.c.site.house.x, u.pos.z - this.c.site.house.z) < 34)) {   // (a neighbour's parked too far down the street stands by)
         const e = this.em[2 + Math.min(lad, 1)], ak = 'l' + lad++;
@@ -165,7 +165,6 @@ class PursuitScene {
    if it comes, follows the runner. Caught (or cut off by the car): he goes down on his knees, ~25 s later the two walk to
    the nearest of the call's cars and get in; then `ready`. The runners keep to no lights: the drivers give way (PEDS.road). */
 const FOOT_SUS = [[0x2a3a58, 0x2a3a58, 0x50545c, 0x50545c, 0x50545c], [0x1e1e22, 0x1e1e22, 0x8a2a2a, 0x8a2a2a, 0x8a2a2a], [0x3a4a6a, 0x3a4a6a, 0x2a4a3a, 0x2a4a3a, 0x2a4a3a]];
-const FOOT_COP = [0x1a2232, 0x1a2232, 0x22304a, 0x22304a, 0x22304a];
 const FOOT_OFF = 7;   // (the runners' line: 7 m from the street's centre — the sidewalk's building side, clear of a car at the curb)
 const footReady = () => !SCENES.list.some(s => s instanceof FootScene);
 class FootScene {
@@ -209,7 +208,8 @@ class FootScene {
     const L = P.path[P.path.length - 1]; pts.push([L.a.x + L.dx * P.endS + L.ox * (FOOT_OFF - 6), L.a.z + L.dz * P.endS + L.oz * (FOOT_OFF - 6)]);
     const S = [0]; for (let i = 1; i < pts.length; i++) S.push(S[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
     this.P = P; this.pts = pts; this.S = S; this.len = S[S.length - 1];
-    const skin = pick(PED_SKIN), cop = PEDS.role(0, [...FOOT_COP, pick(PED_SKIN), 0x14161c], rand(1.0, 1.06)), sc = pick(FOOT_SUS), sus = PEDS.role(1, [...sc, skin, sc[2]], rand(0.94, 1.04));   // (his hood up: the head's box in the hoodie's colour)
+    const skin = pick(PED_SKIN), cop = PEDS.role(0, CREW_LOOK.pd.cols.map((v, k) => k === 5 ? pick(PED_SKIN) : v), rand(1.0, 1.06)), sc = pick(FOOT_SUS), sus = PEDS.role(1, [...sc, skin, sc[2]], rand(0.94, 1.04));   // (his hood up: the head's box in the hoodie's colour)
+    cop.hat = CREW_LOOK.pd.hat; sus.hat = null;   // (the officer in the crews' police uniform: CREW_LOOK)
     this.cop = cop; this.sus = sus; cop.s = 0; sus.s = 4; cop.v = sus.v = cop.vv = 0; cop.go = false;
     this.at(0, cop); this.at(4, sus); cop.yaw = Math.atan2(sus.z - cop.z, sus.x - cop.x); sus.yaw = cop.yaw + Math.PI;
     return true;
@@ -377,22 +377,36 @@ class CrashScene {
 }
 
 /* ===== Crews: figures standing by their unit on scene (one InstancedMesh, colour per service) ===== */
-const CREW_COLORS = { fire: 0xc8a050, ems: 0x2c4470, pd: 0x1c2638 };
+/* the crews' clothes: legs, legs, torso, arm, arm, (skin), hat or hair (null: hair); the turnout gear tan with a yellow helmet,
+   EMS navy with white sleeves, police dark with a peaked cap */
+const CREW_LOOK = { fire: { cols: [0xa8865a, 0xa8865a, 0xbe9a64, 0xbe9a64, 0xbe9a64, 0, 0xe8c020], hat: 'helmet' },
+  ems: { cols: [0x1c2a48, 0x1c2a48, 0x22345a, 0xe4e6ea, 0xe4e6ea, 0, null], hat: null },
+  pd: { cols: [0x1a2232, 0x1a2232, 0x22304a, 0x22304a, 0x22304a, 0, 0x14161c], hat: 'cap' } };
 const CREW = {
-  mesh: null, n: 60, used: [], byUnit: new Map(),
+  mesh: null, n: 60, used: [], fig: [], byUnit: new Map(), rnd: pedRng(0x5eed),   // (its own random numbers: the looks never shift the simulation's sequence)
+  /* 60 seven-box figures (pedPose: the walkers' figure) in one InstancedMesh; matrices written only in take / drop */
   build() {
-    const geo = vegGeometry([[new THREE.CylinderGeometry(0.2, 0.24, 1.15, 6), 0xffffff, 0, 0.58, 0], [new THREE.SphereGeometry(0.17, 6, 4), 0xe8d8c8, 0, 1.38, 0], [new THREE.CylinderGeometry(0.22, 0.22, 0.12, 6), 0xffffff, 0, 1.53, 0]]);
-    this.mesh = new THREE.InstancedMesh(geo, VEG_MAT, this.n); this.mesh.castShadow = true; this.mesh.frustumCulled = false;
-    const zero = new THREE.Matrix4().makeScale(0, 0, 0); for (let i = 0; i < this.n; i++) { this.mesh.setMatrixAt(i, zero); this.mesh.setColorAt(i, new THREE.Color()); this.used.push(false); }
-    scene.add(this.mesh);
+    const m = this.mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), PED_MAT, this.n * PED_PARTS); m.castShadow = true; m.frustumCulled = false;
+    m.instanceMatrix.array.fill(0); m.count = 0;
+    for (let i = 0; i < this.n * PED_PARTS; i++) m.setColorAt(i, _pc.setHex(0xffffff));
+    for (let i = 0; i < this.n; i++) { this.used.push(false); this.fig.push({ st: 'in', x: 0, y: 0, z: 0, yaw: 0, h: 1, ph: 0, amp: 0, v: 0, arms: 0, hat: null, win: false }); }
+    scene.add(m);
   },
-  take(svc, x, z, yaw) {
+  /* a figure of a service at (x, z), turned by yaw (a rotation about y: 0 faces +z); pose 'nozzle': a hose held forward */
+  take(svc, x, z, yaw, pose) {
     const i = this.used.indexOf(false); if (i < 0) return null; this.used[i] = true;
-    const m = new THREE.Matrix4().makeRotationY(yaw || 0).setPosition(x, 0, z), c = new THREE.Color(CREW_COLORS[svc]);
-    this.mesh.setMatrixAt(i, m); this.mesh.setColorAt(i, c); this.mesh.instanceMatrix.needsUpdate = true; this.mesh.instanceColor.needsUpdate = true;
+    const L = CREW_LOOK[svc] || CREW_LOOK.pd, p = this.fig[i], y = yaw || 0;
+    Object.assign(p, { st: 'stand', x, z, yaw: Math.atan2(Math.cos(y), Math.sin(y)), h: 0.95 + this.rnd() * 0.11, arms: pose === 'nozzle' ? 1.35 : 0, hat: L.hat });
+    const r = this.rnd, cols = L.cols.slice(); cols[5] = PED_SKIN[Math.floor(r() * PED_SKIN.length)]; if (cols[6] == null) cols[6] = PED_HAIR[Math.floor(r() * 5)];
+    for (let k = 0; k < PED_PARTS; k++) this.mesh.setColorAt(i * PED_PARTS + k, _pc.setHex(cols[k]));
+    this.mesh.instanceColor.needsUpdate = true; this.put(i);
     return i;
   },
-  drop(i) { if (i == null || !this.used[i]) return; this.used[i] = false; this.mesh.setMatrixAt(i, new THREE.Matrix4().makeScale(0, 0, 0)); this.mesh.instanceMatrix.needsUpdate = true; },
+  drop(i) { if (i == null || !this.used[i]) return; this.used[i] = false; this.fig[i].st = 'in'; this.put(i); },
+  put(i) {
+    pedPose(this.mesh.instanceMatrix.array, i * PED_PARTS * 16, this.fig[i]); this.mesh.instanceMatrix.needsUpdate = true;
+    this.mesh.count = (this.used.lastIndexOf(true) + 1) * PED_PARTS;   // (up to the furthest one taken)
+  },
   clear() { for (let i = 0; i < this.n; i++) this.drop(i); this.byUnit.clear(); },
   /* a unit standing on scene gets its crew beside it on the sidewalk side (2 for fire / EMS, 1 for police); gone when it leaves */
   update() {
