@@ -47,6 +47,14 @@ const PURSUIT_LINES = {
   air: ['{U}, we have the vehicle, {X}-bound on {S}.', '{U} has eyes on him, {S}, heading {X}.'],
   stop: ['{U}, suspect vehicle has stopped at {A}. Driver is out, one in custody.', '{U}, he lost it at {A}. Vehicle is stopped, taking one into custody.']
 };
+/* a foot pursuit (FootScene): the runner called by the officer on foot ({S} the street, {X} the heading), the partner in the car, Air 1 */
+const FOOT_LINES = {
+  start: ['{U}, he\'s running! Foot pursuit, {X}-bound on {S}.', '{U}, I\'ve got one running, {X}-bound on {S}, I\'m on foot.', '{U}, subject fled, foot pursuit {X} on {S}.'],
+  car: ['{U}, I\'ll take the car around to {S}, cut him off.', '{U}, I\'m bringing the unit around, heading for {S}.'],
+  chase: ['{U}, still {X}-bound on {S}.', '{U}, he\'s crossing, heading {X} on {S}.', '{U}, {S}, {X}-bound, dark hoodie.', '{U}, still on him, {S}.'],
+  air: ['{U}, we have him, {X}-bound on {S}.', '{U} has eyes on the runner, {S}, heading {X}.'],
+  caught: ['{U}, one in custody at {A}. I\'m code 4.', '{U}, I\'ve got him, {A}. Code 4.', '{U}, he gave up at {A}, one detained.']
+};
 /* units answering the tone-out */
 const ACK_LINES = {
   fire: ['{U}, responding.', '{U} copies, responding.', '{U} en route.'],
@@ -63,6 +71,7 @@ const ON_SCENE = {
   gas: ['{U} on scene, odor of gas outside the structure. Metering now.', '{U} on scene, nothing on the meter at the door.'],
   pursuit: ['{U}, at {A}.', '{U}, I\'m at {A}, setting up here.', '{U} arriving at {A}.'],
   pd: ['{U}, 10-97.', '{U}, on scene.', '{U}, 10-97, will advise.'],
+  foot: ['{U}, out with one on foot, {A}.', '{U}, I\'ll be out with a subject at {A}.', '{U}, stopping one on foot near {X}.'],
   stop: ['{U}, out with one occupant.', '{U}, out on the stop, plate to follow.'],
   far: ['{U} on scene with mutual aid command.', '{U} on scene, reporting to command.']
 };
@@ -77,6 +86,7 @@ const UPDATE_LINES = {
   mva: ['{U}, no injuries, standing by for the tow.', '{U}, one patient complaining of neck pain.', '{U}, roadway is clear.'],
   vehicle: ['{U}, fire is out. Overhauling.'],
   gas: ['{U}, found a leak at the meter. Gas company is en route.', '{U}, readings are zero throughout.'],
+  foot: ['{U}, subject has a warrant, transporting.', '{U}, he\'s secure, minor scrapes, no medical needed.', '{U}, checking the route he ran for anything he tossed.'],
   stop: ['{U}, plate comes back clear.', '{U}, driver is valid, issuing a citation.', '{U}, verbal warning, clearing shortly.'],
   pd: ['{U}, one detained, checking ID.', '{U}, code 4.', '{U}, parties separated, all calm.', '{U}, the area is secure.', '{U}, nothing found, checking the perimeter.'],
   far: ['{U}, assigned to exposure protection.', '{U}, working on side bravo.']
@@ -84,7 +94,8 @@ const UPDATE_LINES = {
 const CLEAR_LINES = {
   fire: ['{U}, available.', '{U}, back in service.', '{U}, clearing the scene, available.'],
   ems: ['{U}, available.', '{U}, clear and available.'],
-  pd: ['{U}, 10-8.', '{U}, 10-98, back in service.', '{U}, clear, 10-8.']
+  pd: ['{U}, 10-8.', '{U}, 10-98, back in service.', '{U}, clear, 10-8.'],
+  foot: ['{U}, 10-15, en route to the station with one.', '{U}, clear, transporting one to the station.']
 };
 /* the helicopters: Air 1 over a call, Medevac 1 to a landing zone (or out of town) and the patient to the hospital's roof */
 const AIR_LINES = {

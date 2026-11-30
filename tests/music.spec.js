@@ -22,7 +22,7 @@ test('the tempo locks to the beat and the lights come a little ahead of the kick
 test('through a break (no kicks, the music still on) the bars keep the beat; in silence the tempo lets go', async ({ wp }) => {
   await wp.boot();
   await wp.sim(20, { audio: true });
-  await wp.run(() => { CFG.calls = 0; UNITS[6].dispatch(houseDest(CITY.houses[3], 0)); });
+  await wp.run(() => { CFG.calls = 0; UNITS[6].dispatch(houseDest(CITY.houses[3], 0)); for (let i = 0; i < 80 && !(UNITS[6].lights && UNITS[6].lastFlash >= 0); i++) __t.sim(0.25, { audio: true }); });   // (its lights on first: switching them on is a flip of its own)
   const r = await wp.run(() => {
     const f = new Array(128), beats = [], flips = [];
     let lastB = AUD.beat, lastF = UNITS[6].lastFlash;

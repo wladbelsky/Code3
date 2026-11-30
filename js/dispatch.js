@@ -19,7 +19,7 @@ const DISPATCH = {
   free(type) { return (HELI_TYPES[type] ? HELIS : UNITS).filter(u => u.type === type && u.state === 'quarters' && !u.callRef); },
   /* a call type by the load tier's weights, among those whose first unit type has someone free */
   pickType() {
-    const tier = LOAD_TIERS.indexOf(loadTier()), c = Object.entries(INCIDENT_TYPES).filter(([, t]) => t.w[tier] > 0 && this.free(t.units[0]).length && (t.kind !== 'pursuit' || pursuitReady()));
+    const tier = LOAD_TIERS.indexOf(loadTier()), c = Object.entries(INCIDENT_TYPES).filter(([, t]) => t.w[tier] > 0 && this.free(t.units[0]).length && (t.kind !== 'pursuit' || pursuitReady()) && (t.kind !== 'foot' || footReady()));
     const w = t => t.w[tier] * (t.kind === 'mva' ? 1 + 1.5 * WEATHER.rain : 1);   // (crashes: more in the rain)
     let r = Math.random() * c.reduce((s, [, t]) => s + w(t), 0);
     for (const [k, t] of c) if ((r -= w(t)) <= 0) return k;
@@ -59,7 +59,7 @@ const DISPATCH = {
     }
     if (got.length) {
       const v = this.vars(c, got[0]);
-      if (c.type.self) RADIO.say(got[0].radio, radioLine(['{U}, traffic stop, {A}.', '{U}, I\'ll be out on a stop, {A}.', '{U}, show me out with a vehicle, {A}.'], v), 'pd', 1);
+      if (c.type.self && c.status === 'pending') RADIO.say(got[0].radio, radioLine(c.type.kind === 'foot' ? ['{U}, show me out on a subject stop, {A}.', '{U}, checking a subject on foot, {A}.'] : ['{U}, traffic stop, {A}.', '{U}, I\'ll be out on a stop, {A}.', '{U}, show me out with a vehicle, {A}.'], v), 'pd', 1);   // (its own stop; who comes later to help is sent as usual)
       else {
         const air = got.every(u => u.air) && AIR_LINES[got[0].type], far = c.site.kind === 'air';   // (a helicopter on its own: its own launch request)
         RADIO.say('DISPATCH', radioLine(air ? air[far ? 'dispFar' : c.type.kind === 'pursuit' ? 'dispChase' : 'disp'] : DISPATCH_LINES[c.type.kind === 'far' ? 'far' : c.type.svc], Object.assign(v, { L: nameList(got) })), 'disp', 2);
@@ -156,7 +156,7 @@ const DISPATCH = {
       else if (Math.random() < 0.5) RADIO.say(u.radio, radioLine(svc === 'pd' ? ON_SCENE.pd : ['{U} on scene.', '{U} arriving.'], v), svc);
     } else if (to === 'returning') {
       RADIO.say('CAD', `${u.short}  AVAIL`, 'sys');
-      RADIO.say(u.radio, radioLine(CLEAR_LINES[svc], v), svc);
+      RADIO.say(u.radio, radioLine(CLEAR_LINES[svc === 'pd' && c.type.kind === 'foot' && c.scene && c.scene.mine(u) ? 'foot' : svc], v), svc);   // (the one with the prisoner: to the station)
       if (Math.random() < 0.6) RADIO.say('DISPATCH', radioLine(COPY_LINES, v), 'disp');
       u.callRef = null;
     }

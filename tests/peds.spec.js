@@ -29,7 +29,7 @@ test('people walk door to door: out of a wall, to their goal, in through it; nev
   await wp.boot({ query: '?hour=10' });
   const g0 = await wp.run(() => __t.geometries());
   const r = await wp.run((SOLID) => {
-    const inside = eval(SOLID), out = [], seen = new Set(), A = PEDS.mesh.instanceMatrix.array; let zeroBad = 0, resBad = 0;
+    const inside = eval(SOLID), out = [], seen = new Set(), A = PEDS.mesh.instanceMatrix.array; let zeroBad = 0, resBad = 0, wBad = 0;
     const t0 = PEDS.trips;
     for (let s = 0; s < 600; s++) {
       const v = __t.sim(1); if (v.violations.length) { out.push(...v.violations.slice(0, 3)); break; }
@@ -38,17 +38,19 @@ test('people walk door to door: out of a wall, to their goal, in through it; nev
         if (!Number.isFinite(p.x + p.z + p.v + p.yaw)) out.push(`figure ${i}: NaN`);
         const k = p.i * 7 * 16;
         if (p.st === 'in') { for (let j = 0; j < 7 * 16; j++) if (A[k + j] !== 0) { zeroBad++; break; } continue; }
+        for (let j = 0; j < 7; j++) if (A[k + j * 16 + 15] !== 1) { wBad++; break; }   // (out of doors: every box a proper matrix — w 1 — or it is not drawn)
         const D = p.door, by = D && Math.hypot(p.x - D.pts[0][0], p.z - D.pts[0][1]) <= 0.62;
         if (inside(p.x, p.z, 0) && !by) out.push(`figure ${i} [${p.st}] inside a building at ${p.x.toFixed(1)}, ${p.z.toFixed(1)}`);
       }
-      for (let j = 0; j < 3 * 7 * 16; j++) if (A[j] !== 0) { resBad++; break; }   // (the pursuit's slots stay empty)
+      for (const q of PEDS.roles) if (q.st === "in") for (let j = q.i * 7 * 16; j < (q.i + 1) * 7 * 16; j++) if (A[j] !== 0) { resBad++; break; }   // (the reserved slots: empty unless a foot pursuit uses them)
       if (out.length > 5) break;
     }
-    return { out: out.slice(0, 8), seen: [...seen], trips: PEDS.trips - t0, zeroBad, resBad, n: PEDS.n, count: PEDS.mesh.count };
+    return { out: out.slice(0, 8), seen: [...seen], trips: PEDS.trips - t0, zeroBad, resBad, wBad, n: PEDS.n, count: PEDS.mesh.count };
   }, SOLID);
   expect(r.out).toEqual([]);
   expect(r.zeroBad, 'drawn while inside').toBe(0);
   expect(r.resBad, 'something in the reserved slots').toBe(0);
+  expect(r.wBad, 'out of doors but not drawn').toBe(0);
   expect(r.seen).toEqual(expect.arrayContaining(['walk', 'path', 'in', 'linger']));
   expect(r.trips, 'trips done in 10 minutes').toBeGreaterThan(25);
   expect(r.count).toBe((3 + r.n) * 7);

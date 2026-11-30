@@ -109,6 +109,9 @@ position, **Calls when it is quiet** (how often calls come in without music).
 - **Police pursuit**: a red sedan comes into town at speed with sheriff's cruisers on its tail and Air 1 overhead (its searchlight
   on the car at night). The radio calls the streets as it goes, traffic pulls over, and the town's patrols are sent to meet it where
   it finally stops at the curb. It needs **Units from other districts passing through** on.
+- **Foot pursuit**: a patrol stops someone on the sidewalk and he runs — over the corners and across a street or two, the
+  officer close behind. The partner takes the car round to cut him off, a second patrol is sent and sometimes Air 1 follows the
+  runner. Caught, he goes down on his knees; a little later both walk to the car and it takes him to the station.
 - **Crashes**: two wrecks near the crossing, steam from a radiator, cones; **car fires** burn until the engine's water
   puts them out and the car is left charred.
 - **Crews** stand by their units: firefighters, EMTs, officers.

@@ -70,7 +70,7 @@ const PED_FROM = [[0, { home: 0.5, hosp: 0.4, shop: 0.1 }], [6, { home: 1, hosp:
   [14.5, { school: 0.8, home: 0.3, shop: 0.3, hosp: 0.1 }], [16.5, { shop: 0.5, office: 0.2, hosp: 0.1, home: 0.3, school: 0.04 }], [22, { home: 0.5, hosp: 0.4, shop: 0.1 }]];
 
 const PEDS = {
-  mesh: null, umb: null, umbOwner: [], umbOpen: false, dressed: null, list: [], n: 0, max: 0, nodes: [], edges: [], rnd: null, veh: [], manT: 0, doors: PED_DOORS, trips: 0, road: [], gen: 0, sepT: 0, bk: [], scenes: [],
+  mesh: null, umb: null, umbOwner: [], umbOpen: false, dressed: null, list: [], n: 0, max: 0, nodes: [], edges: [], rnd: null, veh: [], manT: 0, doors: PED_DOORS, trips: 0, road: [], gen: 0, sepT: 0, bk: [], scenes: [], roles: [],
   r(a, b) { return a + this.rnd() * (b - a); },
   pick(l) { return l[Math.floor(this.rnd() * l.length)]; },
   /* how many are about: by the hour, the weather and the season */
@@ -101,6 +101,7 @@ const PEDS = {
           oOv: 0, ovT: 0, vCap: 9, capT: 0, qs: 0, qo: 0, al: 0, dir: 1, watch: null, spot: null, phone: false, nextDoor: null, nextGoal: null, vx: 0, vz: 0, drvOK: null, drvT: 0, dash: 0, esc: 0, escRev: -99, dBlk: false,
           cols, wcols, win: false, umbr: !jog && this.rnd() < 0.6, umbC: this.pick(PED_UMB), uOn: false });
       }
+      for (let k = 0; k < PED_RES; k++) this.roles.push({ i: k, role: true, st: 'in', x: 0, y: 0, z: 0, yaw: 0, v: 0, ph: 0, amp: 0, h: 1, win: false, phone: false, uOn: false, kneel: false, vx: 0, vz: 0 });
       scene.add(mesh);
       // umbrellas: a canopy (an eight-sided cone) and a handle in the instance's colour
       const ug = vegGeometry([[new THREE.ConeGeometry(0.56, 0.26, 8, 1, true), 0xffffff, 0, 2.17, 0], [new THREE.CylinderGeometry(0.018, 0.018, 0.85, 4), 0xffffff, 0, 1.73, 0]]); ug.deleteAttribute('color');
@@ -389,19 +390,19 @@ const PEDS = {
     A[k] = Xx * sx * H; A[k + 1] = Xy * sx * H; A[k + 2] = Xz * sx * H;
     A[k + 4] = Yx * sy * H; A[k + 5] = Yy * sy * H; A[k + 6] = Yz * sy * H;
     A[k + 8] = -s * sz * H; A[k + 9] = 0; A[k + 10] = c * sz * H;
-    A[k + 12] = p.x + (c * lx - s * lz - Yx * down) * H; A[k + 13] = p.y + (ly - Yy * down) * H; A[k + 14] = p.z + (s * lx + c * lz - Yz * down) * H;
+    A[k + 12] = p.x + (c * lx - s * lz - Yx * down) * H; A[k + 13] = p.y + (ly - Yy * down) * H; A[k + 14] = p.z + (s * lx + c * lz - Yz * down) * H; A[k + 15] = 1;   // (w: zeroed while inside — without it a figure out of a door again was not drawn)
   },
   pose(p) {
     if (p.st === 'in') { this.mesh.instanceMatrix.array.fill(0, p.i * PED_PARTS * 16, (p.i + 1) * PED_PARTS * 16); return; }   // (inside: nothing drawn)
     const c = Math.cos(p.yaw), s = Math.sin(p.yaw), sw = Math.sin(p.ph) * p.amp, lean = p.v > 2.2 ? -0.2 : -0.03, sh = -Math.sin(lean) * 0.59;
-    p.y = -0.84 * (1 - Math.cos(sw));   // (both feet on the ground at full stride)
+    p.y = p.kneel ? -0.42 : -0.84 * (1 - Math.cos(sw));   // (both feet on the ground at full stride; down on the knees: half the legs in the ground)
     let k = p.i * PED_PARTS * 16;
     this.box(k, p, c, s, 0, 0.84, -0.115, sw, 0.42, 0.21, 0.84, 0.2); k += 16;
     this.box(k, p, c, s, 0, 0.84, 0.115, -sw, 0.42, 0.21, 0.84, 0.2); k += 16;
     const W = p.win ? 1.15 : 1, aw = p.win ? 0.17 : 0.15;   // (a winter jacket: wider, longer, thicker sleeves)
     this.box(k, p, c, s, 0, 0.84, 0, lean, -0.31, 0.27 * W, 0.62 * W, 0.48 * W); k += 16;
-    this.box(k, p, c, s, sh, 1.43, -0.315 * W, p.phone && p.st === 'watch' ? 2.4 : -sw * 0.8, 0.28, aw, 0.6, aw); k += 16;   // (a phone held up: the arm forward and up)
-    this.box(k, p, c, s, sh, 1.43, 0.315 * W, p.uOn ? 2.75 : sw * 0.8, 0.28, aw, 0.6, aw); k += 16;   // (an umbrella: the arm up)
+    this.box(k, p, c, s, sh, 1.43, -0.315 * W, p.kneel ? 2.9 : p.phone && p.st === 'watch' ? 2.4 : -sw * 0.8, 0.28, aw, 0.6, aw); k += 16;   // (hands on the head; a phone held up: the arm forward and up)
+    this.box(k, p, c, s, sh, 1.43, 0.315 * W, p.kneel ? 2.9 : p.uOn ? 2.75 : sw * 0.8, 0.28, aw, 0.6, aw); k += 16;   // (an umbrella: the arm up)
     this.box(k, p, c, s, 0, 0.84, 0, lean, -0.765, 0.25, 0.25, 0.25); k += 16;
     if (p.win) this.box(k, p, c, s, -0.01, 0.84, 0, lean, -0.875, 0.29, 0.2, 0.29);   // (a knit hat)
     else this.box(k, p, c, s, -0.02, 0.84, 0, lean, -0.85, 0.28, 0.12, 0.28);
@@ -426,8 +427,24 @@ const PEDS = {
       p.vx = (p.x - x0) / dt; p.vz = (p.z - z0) / dt; if (p.vx * p.vx + p.vz * p.vz > 25) p.vx = p.vz = 0;   // (out of a door through the wall: a jump, not a speed)
       R.push(p);
     }
+    for (const r of this.roles) if (r.st !== 'in') { this.pose(r); R.push(r); }   // (the foot pursuit's people: placed by FootScene, given way to like the rest)
     this.umbrellas();
-    if (this.n) this.mesh.instanceMatrix.needsUpdate = true;
+    if (this.n || this.rolesOn) this.mesh.instanceMatrix.needsUpdate = true;
+    this.rolesOn = this.roles.some(r => r.st !== 'in');
+  },
+  /* (A5) a reserved figure for a scene: its colours (legs, shirt, arms, skin, head), shown where it stands; `unrole` hides it again */
+  role(k, cols, h) {
+    const r = this.roles[k]; r.st = 'run'; r.h = h; r.kneel = false; r.v = r.vx = r.vz = r.amp = 0; r.win = this.dressed === 'winter';
+    for (let j = 0; j < PED_PARTS; j++) this.mesh.setColorAt(r.i * PED_PARTS + j, _pc.setHex(cols[j]));
+    this.mesh.instanceColor.needsUpdate = true; return r;
+  },
+  unrole(r) { if (!r || r.st === 'in') return; r.st = 'in'; r.kneel = false; r.v = r.vx = r.vz = 0; this.pose(r); this.mesh.instanceMatrix.needsUpdate = true; },
+  /* a role moved to (x, z): its heading, speed, velocity (for the drivers) and its stride */
+  step(r, x, z, dt, yaw) {
+    const dx = x - r.x, dz = z - r.z, d = Math.hypot(dx, dz); r.v = d / dt; r.vx = dx / dt; r.vz = dz / dt; r.x = x; r.z = z;
+    const yt = yaw ?? (d > 1e-3 ? Math.atan2(dz, dx) : r.yaw); r.yaw += angleWrap(yt - r.yaw) * Math.min(1, 10 * dt);
+    const run = r.v > 2.2; r.ph += r.v * dt * TAU / ((run ? 2.3 : 1.45) * r.h);
+    r.amp += clamp((r.v < 0.1 || r.kneel ? 0 : run ? 0.85 : 0.5 * Math.min(1, r.v / 1.3)) - r.amp, -2.5 * dt, 2.5 * dt);
   },
   /* ---- vehicles giving way (code 1) ---- */
   capFor(o, w) {

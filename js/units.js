@@ -103,6 +103,15 @@ class Unit {
     if (this.home.bay) this.home.bay.door.want = 1;
     return true;
   }
+  /* (A5) from the curb where it stands on a call to another curb, code 3, the call kept (a foot pursuit: the car cuts the runner off) */
+  redeploy(dest) {
+    if (this.state !== 'on_scene' || this.way) return false;
+    const [from, pre] = this.fromCall(), w = ROADS.way(from, { ax: dest.ax, at: dest.at, a: dest.a, dir: dest.dir }, pre, [dest.curb], this.runOpts(true));
+    if (!w) return false;
+    this.call = dest; this.state = 'responding'; this.lights = true; this.t = 0; this.redep = true;   // (redep: it pulls away from the curb as on the way home, letting the traffic by)
+    this.go([{ way: w }]); this.firstWay = this.way;
+    return true;
+  }
   /* the speed profile of a run: code 3 takes the turns harder (alat), brakes later and a little faster on the straights */
   runOpts(code3) { const S = this.spec; return code3 ? { vmax: S.vmax * 1.12, alat: S.alat * 1.4, decel: 4 } : { vmax: S.vmax, alat: S.alat }; }
   /* the way out of quarters to the call */
@@ -140,7 +149,7 @@ class Unit {
   }
   goHome(from, pre) {
     if (!from) [from, pre] = this.fromCall();
-    this.state = 'returning'; this.lights = false; this.model.group.visible = true; this.homeQ = false;
+    this.state = 'returning'; this.lights = false; this.model.group.visible = true; this.homeQ = false; this.redep = false;
     this.go(this.wayHome(from, pre)); this.firstWay = this.way;
     // where it waits while the yard / the lot is busy: in the lane short of the yard, on the avenue ~28 m short of the gate
     const W = this.way, F = CITY_LAYOUT.fire, [wx, wz] = this.home.kind === 'bay' ? [F.laneX, 14] : [avenueX(), CITY_LAYOUT.lot.gate];
@@ -240,7 +249,7 @@ class Unit {
     if (out && rem < 20) { const c = Math.max(1.5, Math.sqrt(6 * Math.max(0, rem - 10))); if (c < vt) vt = c; }   // (a crawl back in, not to the curb from the centre line)
     if (out && !straight && vt > 4) vt = 4;   // (nor into a turn)
     // pulling away from the curb: let anyone driving by pass first
-    if ((this.state === 'returning' || this.state === 'transporting') && w === this.firstWay && this.v < 0.5 && w.s < 3 && this.trafficBy()) vt = 0;
+    if ((this.state === 'returning' || this.state === 'transporting' || this.redep) && w === this.firstWay && this.v < 0.5 && w.s < 3 && this.trafficBy()) vt = 0;
     const acc = (this.spec.svc === 'pd' || this.type === 'chief' ? 3.2 : 2.0) * (this.lights && (this.state === 'responding' || this.state === 'transporting') ? 1.4 : 1);   // (code 3: off the line harder)
     this.v = this.v < vt ? Math.min(vt, this.v + acc * dt) : Math.max(vt, this.v - 5 * dt);
     if (this.v < 0.05 && vt < 0.05) this.blockT += dt; else this.blockT = 0;
@@ -258,6 +267,7 @@ class Unit {
     if (this.state === 'drill') { DRILLS.arrived(this); return; }
     if (this.state === 'transporting') { this.state = 'at_hospital'; this.t = 0; this.dwellH = rand(40, 80); this.lights = false; return; }
     if (this.state === 'responding') {
+      this.redep = false;
       if (this.call.far) { this.state = 'away'; this.model.group.visible = false; } else this.state = 'on_scene';
       this.t = 0; this.free();
     } else if (this.state === 'parking' || this.state === 'returning') {

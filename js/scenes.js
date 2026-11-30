@@ -13,7 +13,7 @@
 const SCENES = {
   list: [],
   open(c) {
-    const k = c.type.kind, S = k === 'structure' && c.site.house ? new FireScene(c) : k === 'vehicle' ? new CarFireScene(c) : k === 'mva' ? new CrashScene(c) : k === 'pursuit' ? new PursuitScene(c) : null;
+    const k = c.type.kind, S = k === 'structure' && c.site.house ? new FireScene(c) : k === 'vehicle' ? new CarFireScene(c) : k === 'mva' ? new CrashScene(c) : k === 'pursuit' ? new PursuitScene(c) : k === 'foot' ? new FootScene(c) : null;
     if (S) { c.scene = S; this.list.push(S); PEDS.sceneOpen(S); }
   },
   update(dt) {
@@ -159,6 +159,154 @@ class PursuitScene {
   close() { this.closed = true; if (SUSPECT.scene === this) SUSPECT.gone(); }
 }
 
+/* ---- (A5) a foot pursuit: a patrol stops someone on the sidewalk, he runs (a reserved figure, PEDS.role), the officer after
+   him, 8–12 m behind and a little faster; over 3–6 sidewalk edges and 1–2 crosswalks, the corners on the screen. The partner
+   takes the car round to where the route ends (Unit.redeploy, the call's site moved there, a second patrol called in); Air 1,
+   if it comes, follows the runner. Caught (or cut off by the car): he goes down on his knees, ~25 s later the two walk to
+   the nearest of the call's cars and get in; then `ready`. The runners keep to no lights: the drivers give way (PEDS.road). */
+const FOOT_SUS = [[0x2a3a58, 0x2a3a58, 0x50545c, 0x50545c, 0x50545c], [0x1e1e22, 0x1e1e22, 0x8a2a2a, 0x8a2a2a, 0x8a2a2a], [0x3a4a6a, 0x3a4a6a, 0x2a4a3a, 0x2a4a3a, 0x2a4a3a]];
+const FOOT_COP = [0x1a2232, 0x1a2232, 0x22304a, 0x22304a, 0x22304a];
+const FOOT_OFF = 7;   // (the runners' line: 7 m from the street's centre — the sidewalk's building side, clear of a car at the curb)
+const footReady = () => !SCENES.list.some(s => s instanceof FootScene);
+class FootScene {
+  constructor(c) {
+    this.c = c; this.ph = 'wait'; this.t = 0; this.u = null; this.sus = null; this.cop = null; this.talkT = 0;
+    const i = c.need.indexOf('air1'); this.wantAir = i >= 0; if (i >= 0) c.need.splice(i, 1);   // (Air 1 only once he runs)
+  }
+  get ready() { return this.ph === 'done' || this.ph === 'none'; }
+  mine(u) { return u === this.u; }
+  /* the sidewalk edge beside the car (along its street, on its curb's side) */
+  startEdge(u) {
+    const d = u.call, ew = d.ax === 'ew', side = Math.sign((ew ? d.curb[1] : d.curb[0]) - d.at) || 1, line = d.at + side * (ROAD_W / 2 + WALK_W / 2), a = ew ? u.pos.x : u.pos.z;
+    return PEDS.edges.find(e => e.kind === 'walk' && e.fw && (ew ? !e.dz && Math.abs(e.a.z - line) < 0.5 && a > Math.min(e.a.x, e.b.x) + 2 && a < Math.max(e.a.x, e.b.x) - 2 : !e.dx && Math.abs(e.a.x - line) < 0.5 && a > Math.min(e.a.z, e.b.z) + 2 && a < Math.max(e.a.z, e.b.z) - 2));
+  }
+  /* the route: 3–6 edges, 1–2 of them crosswalks, never back the way it came, the last a sidewalk (it ends 25 m or more from
+     both its corners); the one with the most corners on the screen */
+  plan(e0) {
+    const vis = n => VIEW.onScreen(_sp.set(n.x, 0, n.z), 0.06) ? 1 : 0; let best = null;
+    for (let n = 0; n < 80; n++) {
+      const first = Math.random() < 0.5 ? e0 : e0.rev, want = 3 + Math.floor(Math.random() * 4), path = [first]; let cr = 0, ok = true;
+      while (path.length < want || path[path.length - 1].kind !== 'walk') {
+        const prev = path[path.length - 1], opts = prev.b.out.filter(x => x !== prev.rev && !x.closed && (x.kind === 'walk' || cr < 2) && (x.kind === 'walk' || prev.kind === 'walk'));
+        if (!opts.length || path.length >= 6) { ok = false; break; }
+        const x = pick(opts); path.push(x); if (x.kind === 'cross') cr++;
+      }
+      if (!ok || !cr) continue;
+      const last = path[path.length - 1], endS = rand(25, last.len - 25), ex = last.a.x + last.dx * endS, ez = last.a.z + last.dz * endS;
+      if (Math.hypot(ex - first.a.x - first.dx * first.len / 2, ez - first.a.z - first.dz * first.len / 2) < 70) continue;   // (not round the block back to where he started)
+      const sc = path.reduce((a, e) => a + vis(e.b), 0) + vis({ x: last.a.x + last.dx * endS, z: last.a.z + last.dz * endS }) - path.length;
+      if (!best || sc > best.sc) best = { path, endS, sc };
+      if (sc === 1) break;   // (every corner and the end on the screen)
+    }
+    return best;
+  }
+  /* the two figures by the car: the officer at its side, the subject a few metres along the way he will run */
+  place(u) {
+    const e0 = this.startEdge(u), P = e0 && this.plan(e0); if (!P) return false;
+    const first = P.path[0], ox = first.ox * (FOOT_OFF - 6), oz = first.oz * (FOOT_OFF - 6), ew = !first.dz;
+    const cx = ew ? u.pos.x : first.a.x + ox, cz = ew ? first.a.z + oz : u.pos.z, pts = [[cx, cz], [cx + first.dx * 4, cz + first.dz * 4]];
+    for (let i = 0; i < P.path.length - 1; i++) { const n = P.path[i].b; pts.push([n.x + n.qx * (FOOT_OFF - 6), n.z + n.qz * (FOOT_OFF - 6)]); }
+    const L = P.path[P.path.length - 1]; pts.push([L.a.x + L.dx * P.endS + L.ox * (FOOT_OFF - 6), L.a.z + L.dz * P.endS + L.oz * (FOOT_OFF - 6)]);
+    const S = [0]; for (let i = 1; i < pts.length; i++) S.push(S[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+    this.P = P; this.pts = pts; this.S = S; this.len = S[S.length - 1];
+    const skin = pick(PED_SKIN), cop = PEDS.role(0, [...FOOT_COP, pick(PED_SKIN), 0x14161c], rand(1.0, 1.06)), sc = pick(FOOT_SUS), sus = PEDS.role(1, [...sc, skin, sc[2]], rand(0.94, 1.04));   // (his hood up: the head's box in the hoodie's colour)
+    this.cop = cop; this.sus = sus; cop.s = 0; sus.s = 4; cop.v = sus.v = cop.vv = 0; cop.go = false;
+    this.at(0, cop); this.at(4, sus); cop.yaw = Math.atan2(sus.z - cop.z, sus.x - cop.x); sus.yaw = cop.yaw + Math.PI;
+    return true;
+  }
+  /* a point of the route at distance s (into r.x / r.z) */
+  at(s, r) {
+    const S = this.S, p = this.pts; let i = 1; while (i < S.length - 1 && S[i] < s) i++;
+    const k = clamp((s - S[i - 1]) / Math.max(1e-6, S[i] - S[i - 1]), 0, 1); r.x = p[i - 1][0] + (p[i][0] - p[i - 1][0]) * k; r.z = p[i - 1][1] + (p[i][1] - p[i - 1][1]) * k;
+    return r;
+  }
+  vars(u) {
+    const r = this.sus, q = Math.round(((r.yaw % TAU) + TAU) % TAU / (Math.PI / 2)) % 4;
+    return Object.assign(DISPATCH.vars(this.c, u), { S: titleCase(streetAt(r.x, r.z)), X: ['east', 'south', 'west', 'north'][q] });
+  }
+  /* he runs */
+  start() {
+    const c = this.c, u = this.u; this.ph = 'run'; this.t = 0; this.gap = rand(8, 12); this.tire = rand(22, 40); this.moved = false; this.talkT = rand(7, 11);
+    this.sus.yaw = Math.atan2(this.pts[2][1] - this.pts[1][1], this.pts[2][0] - this.pts[1][0]);
+    RADIO.say(u.radio, radioLine(FOOT_LINES.start, this.vars(u)), 'pd', 2);
+    if (this.wantAir) { c.need.push('air1'); DISPATCH.assign(c); }
+  }
+  /* the partner takes the car round to where the route ends: the call moves there, another patrol is called */
+  /* a curb site beside sidewalk edge L at s along it */
+  siteOn(L, s) {
+    const ew = !L.dz, x = L.a.x + L.dx * s, z = L.a.z + L.dz * s, W = ROAD_W / 2 + WALK_W / 2;
+    return ew ? site('street', 'ew', L.a.z - L.oz * W, x, L.oz) : site('street', 'ns', L.a.x - L.ox * W, z, L.ox);
+  }
+  moveCar() {
+    const c = this.c, u = this.u, s = this.siteOn(this.P.path[this.P.path.length - 1], this.P.endS);
+    this.moved = true; c.site = s;
+    if (u.redeploy(siteDest(s, DISPATCH.freeSlot(c, u)))) { u.noCrew = false; this.carOff = true; RADIO.say(u.radio, radioLine(FOOT_LINES.car, Object.assign(this.vars(u), { S: titleCase(lineOf(s.ax, s.at).name) })), 'pd', 1); }
+    c.need.push('patrol'); DISPATCH.assign(c);
+  }
+  /* caught short of where the car went: it comes to him (the route's sidewalk nearest to where he is down) */
+  fetch(u) {
+    let best = null, bd = Infinity;
+    for (const e of this.P.path) if (e.kind === 'walk') { const k = clamp((this.sus.x - e.a.x) * e.dx + (this.sus.z - e.a.z) * e.dz, 20, e.len - 20), d = Math.hypot(e.a.x + e.dx * k - this.sus.x, e.a.z + e.dz * k - this.sus.z); if (d < bd) { bd = d; best = [e, k]; } }
+    const s = this.siteOn(...best); this.c.site = s; this.fetched = true;
+    u.redeploy(siteDest(s, DISPATCH.freeSlot(this.c, u)));
+  }
+  caught() {
+    this.ph = 'down'; this.t = 0; this.sus.kneel = true; this.sus.v = 0;
+    const u = this.c.units.find(x => x.callRef === this.c && !x.air && x.state === 'on_scene' && Math.hypot(x.pos.x - this.sus.x, x.pos.z - this.sus.z) < 20) || this.u;
+    RADIO.say(u.radio, radioLine(FOOT_LINES.caught, this.vars(u)), 'pd', 2);
+  }
+  update(dt) {
+    if (this.closed) { this.done = true; return; }
+    const c = this.c, u = this.u || (this.u = c.units.find(x => !x.air && x.type === 'patrol')); if (!u) return;
+    const sus = this.sus, cop = this.cop;
+    if (this.ph === 'wait') {
+      if (!sus) { u.noCrew = true; if (u.state === 'on_scene' && !u.way && u.t > 1 && !this.place(u)) { this.ph = 'none'; u.noCrew = false; } return; }   // (no route from here: an ordinary stop)
+      PEDS.step(cop, cop.x, cop.z, dt, Math.atan2(sus.z - cop.z, sus.x - cop.x)); PEDS.step(sus, sus.x, sus.z, dt, Math.atan2(cop.z - sus.z, cop.x - sus.x));
+      if ((this.t += dt) > (this.wait || (this.wait = rand(3, 6)))) this.start();
+      return;
+    }
+    if (this.ph === 'none') return;
+    this.t += dt;
+    const air = c.units.find(x => x.air && x.callRef === c);
+    if (air && air.goal && air.goal.kind === 'orbit' && sus) { air.goal.follow = this.ph === 'run'; air.goal.x = sus.x; air.goal.z = sus.z; }
+    if (this.ph === 'run') {
+      c.nextUpdate = Math.max(c.nextUpdate || 0, T + 8);   // (no "in custody" while he is still running)
+      const tired = this.t > this.tire, sv = tired ? 4.3 : 5.0; sus.v = sus.v < sv ? Math.min(sv, sus.v + 6 * dt) : Math.max(sv, sus.v - 1.5 * dt); sus.s = Math.min(this.len, sus.s + sus.v * dt);   // (after a while he tires)
+      cop.go = cop.go || sus.s - cop.s > this.gap - 2.5; const cv = !cop.go ? 0 : tired || sus.s - cop.s > this.gap ? 5.4 : 5.0;   // (he goes once the gap is 8–12 m, keeps it, closes in once the other tires)
+      cop.vv = cop.vv < cv ? Math.min(cv, cop.vv + 5 * dt) : Math.max(cv, cop.vv - 3 * dt); cop.s = Math.min(sus.s - 1, cop.s + cop.vv * dt);
+      PEDS.step(sus, ...this.xz(sus.s), dt); PEDS.step(cop, ...this.xz(cop.s), dt);
+      if (!this.moved && this.t > 3) this.moveCar();
+      const car = this.carOff && u.state === 'on_scene' && !u.way && Math.hypot(u.pos.x - sus.x, u.pos.z - sus.z) < 12;   // (the car is there ahead of him: cut off)
+      if (sus.s - cop.s < 1.2 || car || sus.s >= this.len) this.caught();
+      else if ((this.talkT -= dt) <= 0) {
+        this.talkT = rand(7, 11); const up = air && air.state === 'on_scene' && Math.random() < 0.4;
+        RADIO.say(up ? air.radio : u.radio, radioLine(up ? FOOT_LINES.air : FOOT_LINES.chase, this.vars(up ? air : u)), 'pd', 1);
+      }
+      return;
+    }
+    if (this.ph === 'down') {   // the officer comes up to him and stands over him
+      const d = sus.s - cop.s; if (d > 1.3) { cop.vv = Math.max(1.6, (cop.vv || 0) - 4 * dt); cop.s = Math.min(sus.s - 1.2, cop.s + cop.vv * dt); PEDS.step(cop, ...this.xz(cop.s), dt); } else PEDS.step(cop, cop.x, cop.z, dt, Math.atan2(sus.z - cop.z, sus.x - cop.x));
+      PEDS.step(sus, sus.x, sus.z, dt, sus.yaw);
+      const cars = c.units.filter(x => x.callRef === c && !x.air && x.state === 'on_scene' && !x.way).sort((a, b) => Math.hypot(a.pos.x - sus.x, a.pos.z - sus.z) - Math.hypot(b.pos.x - sus.x, b.pos.z - sus.z)), car = cars[0];
+      const near = car && Math.hypot(car.pos.x - sus.x, car.pos.z - sus.z) < 40;
+      if (!near && !this.fetched && u.state === 'on_scene' && !u.way) this.fetch(u);   // (the car comes to them)
+      if (this.t > 25 && d <= 1.3 && (near || (car && this.t > 90))) {
+        if (car) { this.ph = 'walk'; this.t = 0; this.car = car; sus.kneel = false; const h = car.pos.h, side = car.wid / 2 + 0.7; this.door = [car.pos.x - Math.sin(h) * side, car.pos.z + Math.cos(h) * side]; }
+      }
+      return;
+    }
+    if (this.ph === 'walk') {   // to the car, him ahead, the officer a step behind; in they get
+      const [tx, tz] = this.door, mv = (r, x, z, v) => { const dx = x - r.x, dz = z - r.z, d = Math.hypot(dx, dz), k = d > 1e-6 ? Math.min(1, v * dt / d) : 0; PEDS.step(r, r.x + dx * k, r.z + dz * k, dt); return d; };
+      if (sus.st !== 'in' && mv(sus, tx, tz, 1.4) < 0.3) PEDS.unrole(sus);
+      const fx = sus.st === 'in' ? tx : sus.x - Math.cos(sus.yaw) * 1.1, fz = sus.st === 'in' ? tz : sus.z - Math.sin(sus.yaw) * 1.1;
+      if (mv(cop, fx, fz, 1.5) < 0.3 && sus.st === 'in') { PEDS.unrole(cop); this.ph = 'done'; }
+      if (this.t > 60) { PEDS.unrole(sus); PEDS.unrole(cop); this.ph = 'done'; }   // (never stuck out there)
+    }
+  }
+  xz(s) { this.at(s, _st); return [_st.x, _st.z]; }
+  close() { this.closed = true; PEDS.unrole(this.sus); PEDS.unrole(this.cop); if (this.u) this.u.noCrew = false; }
+}
+
 /* ---- pooled props: crash / burning cars, cones ---- */
 const PROPS = {
   cars: null, burnt: null, cones: null,
@@ -249,7 +397,7 @@ const CREW = {
   /* a unit standing on scene gets its crew beside it on the sidewalk side (2 for fire / EMS, 1 for police); gone when it leaves */
   update() {
     for (const u of MOVERS) {
-      const has = this.byUnit.get(u), on = u.state === 'on_scene' && !u.way && u.t > 3;
+      const has = this.byUnit.get(u), on = u.state === 'on_scene' && !u.way && u.t > 3 && !u.noCrew;   // (noCrew: its officer is out on foot — a FootScene's figure)
       if (on && !has) {
         const h = u.pos.h, rx = -Math.sin(h), rz = Math.cos(h), cx = Math.cos(h), cz = Math.sin(h), n = u.spec.svc === 'pd' ? 1 : 2, list = [];
         for (let k = 0; k < n; k++) { const along = (k - (n - 1) / 2) * 2.2 + rand(-0.4, 0.4), side = u.wid / 2 + 1.0 + rand(0, 0.6); list.push(this.take(u.spec.svc, u.pos.x + rx * side + cx * along, u.pos.z + rz * side + cz * along, rand(0, TAU))); }
