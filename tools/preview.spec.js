@@ -49,6 +49,17 @@ const SCENES = {
   // a pursuit at night: the red sedan, a sheriff's cruiser right behind it, Air 1 over them
   pursuit: { hour: 22, season: 'summer', zoom: 130, at: [0, 0], prep: () => { CFG.calls = 0; DISPATCH.newCall('pursuit'); },
     until: () => { const S = SUSPECT, c = DISPATCH.calls[0]; CAM_TGT.set(S.pos.x + 12, 0, S.pos.z - 12); updateCamera(); return S.state === 'responding' && Math.abs(S.pos.x) < 110 && Math.abs(S.pos.z) < 110 && c.units.some(u => u.aid && u.state === 'responding' && Math.hypot(u.pos.x - S.pos.x, u.pos.z - S.pos.z) < 70); } },
+  // pedestrians (a concept): one of them halfway over a signalled crosswalk, others near; the town by day; an evening
+  peds: { hour: 13, season: 'summer', zoom: 330, at: [50, 50], prep: () => { CFG.calls = 0; __t.sim(30); },
+    until: () => { const L = PEDS.list.slice(0, PEDS.n), p = L.find(p => p.e.kind === 'cross' && p.e.sig && p.s > 3 && p.s < 8 && L.filter(q => Math.hypot(q.x - p.x, q.z - p.z) < 15).length > 3); if (p) { CAM_TGT.set(p.e.kx, 0, p.e.kz); updateCamera(); } return !!p; } },
+  // (the figure itself: eight of them set out in a row on Main St's sidewalk, at different points of the stride; the last two running)
+  pedmodel: { hour: 15, season: 'summer', zoom: 1250, at: [20, 56], prep: () => { CFG.calls = 0; CFG.traffic = 0; CFG.showPanel = false; CFG.terminal = false; applySettings();
+    for (let i = 0; i < PEDS.n; i++) { const p = PEDS.list[i], k = i < 8; Object.assign(p, { x: k ? 14.6 + i * 1.55 : 400, z: k ? 56 + (i % 2) * 0.5 : 400, yaw: i % 3 === 2 ? Math.PI * 0.75 : -Math.PI / 4 + i * 0.12, ph: i * 0.9 + 0.6, amp: i > 5 ? 0.85 : i === 0 ? 0 : 0.5, v: i > 5 ? 3 : 1.3 }); PEDS.pose(p); }
+    PEDS.mesh.instanceMatrix.needsUpdate = true; CAM_TGT.set(20, 0.9, 56); updateCamera(); } },
+  pedtown: { hour: 14, season: 'summer', zoom: 100, at: [0, 0], prep: () => { CFG.calls = 0; __t.sim(40); } },
+  pedmid: { hour: 17, season: 'autumn', zoom: 180, at: [20, 46], prep: () => { CFG.calls = 0; __t.sim(40); } },
+  pednight: { hour: 20.5, season: 'summer', zoom: 230, at: [50, 50], prep: () => { CFG.calls = 0; __t.sim(40); },
+    until: () => { const L = PEDS.list.slice(0, PEDS.n); for (const k of CITY_LAYOUT.signals) if (L.filter(q => Math.hypot(q.x - k[0], q.z - k[1]) < 22).length > 4) { CAM_TGT.set(k[0], 0, k[1]); updateCamera(); return true; } return false; } },
   // the weather
   rain: { hour: 20.8, season: 'summer', zoom: 170, at: [0, 0], prep: () => { CFG.sky = 'rain'; WEATHER.rain = 1; CFG.calls = 0; UNITS[0].dispatch(houseDest(CITY.houses[22], 0)); UNITS[3].dispatch(houseDest(CITY.houses[22], 1)); }, until: () => UNITS[0].state === 'responding' && UNITS[0].pos.z > 49 && UNITS[0].pos.x > -24 },
   rainday: { hour: 13, season: 'autumn', zoom: 170, at: [0, 0], prep: () => { CFG.sky = 'rain'; WEATHER.rain = 1; __t.sim(40); } },

@@ -9,6 +9,7 @@ const ENV = { wet: 0, elev: 30, lightsOn: 0, night: 0, day: 1, ppu: 10, smokeTin
 const QS = new URLSearchParams(location.search);
 if (QS.has('hour')) { CFG.timeMode = 'fixed'; CFG.fixedHour = parseFloat(QS.get('hour')); }
 if (QS.has('zoom')) CFG.zoom = parseFloat(QS.get('zoom'));
+if (QS.has('peds')) CFG.peds = parseFloat(QS.get('peds'));
 if (QS.has('season')) CFG.season = QS.get('season');
 if (QS.has('sky')) CFG.sky = QS.get('sky');
 
@@ -95,7 +96,7 @@ function init() {
 
   ready = true;
   window.addEventListener('resize', resize);
-  buildUnits(); buildHelis(); buildTraffic(); WEATHER.build();
+  buildUnits(); buildHelis(); buildTraffic(); PEDS.build(); WEATHER.build();
   TERM.build();
   buildUI(); PERSIST.restore(); applySettings(); resize(); updateEnvironment(); updateLights();
   requestAnimationFrame(frame);
@@ -359,6 +360,7 @@ function step(dt) {
   DRILLS.update(dt);
   WEATHER.update(dt);
   TRAFFIC.update(dt);   // (after the units: they decide who gives way)
+  PEDS.update(dt);
   DISPATCH.update(dt);
   RADIO.update(dt);
   LOAD.update(dt);
