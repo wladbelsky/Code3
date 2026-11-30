@@ -46,7 +46,8 @@ lighter still: lower the **FPS limit** in Wallpaper Engine's settings (30 is ple
 - **Pedestrians** (still being built out): people walk from door to door — out of the houses and apartments to the
   school and the shops in the morning, home in the evening, round the park's gazebo in between; they cross on the green
   or when the street is clear, keep out of each other's way, and wait at the corners side by side; joggers run the
-  sidewalks. Fewer at night, in the rain and in winter.
+  sidewalks. Fewer at night, in the rain and in winter. In the rain most of them walk under umbrellas; in winter they
+  wear jackets and knit hats.
 
 ## Units
 

@@ -138,6 +138,7 @@ const VIEW = {
 const _hg = new THREE.Color(), WX_DAY = new THREE.Color(0x8a929c), WX_NIGHT = new THREE.Color(0x1c222c);
 function updateEnvironment() {
   const season = seasonNow(); if (season !== TERRAIN.season) TERRAIN.build(season);   // a new month, or the setting changed
+  PEDS.dress(season);   // (once a season: the figures' clothes)
   const S = SEASONS[season];
   const sp = sunPosition(getNow(), CFG.lat, CFG.lon);
   ENV.elev = sp.elev;

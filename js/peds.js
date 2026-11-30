@@ -28,15 +28,23 @@
    toward the scene turn back, those coming cross over); `gather` sends onlookers — passers-by within 60 m and
    neighbours out of the nearest doors (fire 8, crash 5, car fire 3) — to places 14–30 m off on the open sidewalks
    ('watch': facing the scene 40–120 s, some holding up a phone); `release` (the scene gone) opens it all again.
+   Clothes (A3): in the rain (WEATHER.rain > 0.3; closed again under 0.2) ~60 % open an umbrella — one InstancedMesh of
+   its own (the figures' material, an instance colour each: nothing new compiled when it starts to rain; hidden, so no
+   draw calls, while none is open), the arm up; joggers get wet, and not in winter. `dress(season)` (with TERRAIN.build) recolours the seven boxes
+   once a season: in winter a jacket (dark or bright, long sleeves), a knit hat for the hair, the torso 15 % wider and
+   longer (`p.win`, in pose).
    How many: CFG.peds by day, fewer at night, in the rain and in winter; they come out of doors and go in (joggers: off
    the screen). The first PED_RES instance slots are kept for the pursuit's people (A5): zero matrices, not counted. */
 const PED_MAX = 160, PED_RES = 3, PED_XPEN = 6, PED_SHUT = 400, PED_HUB = { x: 0, z: 100 }, PED_V = [1.15, 1.6], PED_RUN = 3.0, PED_PARTS = 7;
 const PED_SHIRT = [0xc8483c, 0x3c6cb4, 0xe0b040, 0x3a8a5a, 0xe8e4dc, 0x2c2e34, 0x8a4a9a, 0xe07a30, 0x5aa0b8, 0x9a3a4a, 0xd0d4dc, 0x586878];
 const PED_LEGS = [0x2a3040, 0x3a4a6a, 0x4a4238, 0x1e1e22, 0x6a6a70, 0x8a7a5a, 0x30405a];
 const PED_SKIN = [0xf0c8a0, 0xe0b088, 0xc89468, 0xa87850, 0x7a5236, 0x5a3c28];
+const PED_JACKET = [0x1e2228, 0x2a3446, 0x3a2a24, 0x2c3a2c, 0x4a4e54, 0xb02a24, 0x2a5aa8, 0xd8a020, 0x2a8a6a, 0x8a2a6a];
+const PED_HAT = [0xb02a24, 0x2a4a8a, 0xe8e4dc, 0x1e1e22, 0xd87a20, 0x3a7a4a, 0x8a8a90];
+const PED_UMB = [0x1e1e24, 0x2a3a6a, 0xa82424, 0x2a6a4a, 0xd8b020, 0x6a2a6a, 0xd8d8d0, 0x3a8ab0];
 const PED_HAIR = [0x1a1410, 0x3a2a1a, 0x6a4a2a, 0xb89858, 0x8a8a8a, 0xa03a1e, 0x24364e, 0xb03030];   // (the last two: caps)
 function pedRng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
-const _pv = new THREE.Vector3();
+const _pv = new THREE.Vector3(), _pc = new THREE.Color();
 const PED_DOORS = [];
 const PED_SLOTS = [[-0.75, -0.75], [0.1, -0.75], [-0.75, 0.1], [0.95, -0.75], [-0.75, 0.95], [0.1, 0.1], [0.95, 0.1], [0.1, 0.95], [0.95, 0.95]];   // (a corner's square: ×(qx, qz) off the corner; negative: the kerb)
 /* the goals' kinds by the hour: [from hour, weights]; school only while it starts, the plaza's shops 8–21 (the gas station's always) */
@@ -48,7 +56,7 @@ const PED_FROM = [[0, { home: 0.5, hosp: 0.4, shop: 0.1 }], [6, { home: 1, hosp:
   [14.5, { school: 0.8, home: 0.3, shop: 0.3, hosp: 0.1 }], [16.5, { shop: 0.5, office: 0.2, hosp: 0.1, home: 0.3, school: 0.04 }], [22, { home: 0.5, hosp: 0.4, shop: 0.1 }]];
 
 const PEDS = {
-  mesh: null, list: [], n: 0, max: 0, nodes: [], edges: [], rnd: null, veh: [], manT: 0, doors: PED_DOORS, trips: 0, gen: 0, sepT: 0, bk: [], scenes: [],
+  mesh: null, umb: null, umbOwner: [], umbOpen: false, dressed: null, list: [], n: 0, max: 0, nodes: [], edges: [], rnd: null, veh: [], manT: 0, doors: PED_DOORS, trips: 0, gen: 0, sepT: 0, bk: [], scenes: [],
   r(a, b) { return a + this.rnd() * (b - a); },
   pick(l) { return l[Math.floor(this.rnd() * l.length)]; },
   /* how many are about: by the hour, the weather and the season */
@@ -71,13 +79,21 @@ const PEDS = {
       for (let j = 0; j < this.max; j++) {
         const i = PED_RES + j, shirt = this.pick(PED_SHIRT), skin = this.pick(PED_SKIN), cols = [0, 0, shirt, 0, 0, skin, this.pick(PED_HAIR)];
         cols[0] = cols[1] = this.pick(PED_LEGS); cols[3] = cols[4] = this.rnd() < 0.45 ? skin : shirt;   // (short sleeves or long)
-        for (let k = 0; k < PED_PARTS; k++) { mesh.setColorAt(i * PED_PARTS + k, c.setHex(cols[k])); A[(i * PED_PARTS + k) * 16 + 15] = 1; }
-        const jog = this.rnd() < 0.07;
+        for (let k = 0; k < PED_PARTS; k++) A[(i * PED_PARTS + k) * 16 + 15] = 1;
+        const jog = this.rnd() < 0.07, jk = this.pick(PED_JACKET), wcols = [cols[0], cols[1], jk, jk, jk, skin, this.pick(PED_HAT)];
+        if (this.rnd() < 0.4) wcols[0] = wcols[1] = this.pick([0x1e1e22, 0x2a3040, 0x3a3a3e]);   // (warm trousers)
         this.list.push({ i, e: null, s: 0, o: 0, lat: this.r(0.25, 1.0), v0: jog ? this.r(2.6, 3.2) : this.r(...PED_V), jog, v: 0, x: 0, z: 0, yaw: 0, ph: this.r(0, TAU), amp: 0, h: this.r(0.9, 1.07),
           st: 'walk', nx: null, t: 0, pat: 0, chk: 0, det: 0, blk: 0, near: [], nearT: this.r(0, 0.4), goal: null, from: null, door: null, tgt: -1, pts: null, pk: 0, pend: '', buf: [],
-          oOv: 0, ovT: 0, vCap: 9, capT: 0, qs: 0, qo: 0, al: 0, dir: 1, watch: null, spot: null, phone: false, nextDoor: null, nextGoal: null });
+          oOv: 0, ovT: 0, vCap: 9, capT: 0, qs: 0, qo: 0, al: 0, dir: 1, watch: null, spot: null, phone: false, nextDoor: null, nextGoal: null,
+          cols, wcols, win: false, umbr: !jog && this.rnd() < 0.6, umbC: this.pick(PED_UMB), uOn: false });
       }
       scene.add(mesh);
+      // umbrellas: a canopy (an eight-sided cone) and a handle in the instance's colour
+      const ug = vegGeometry([[new THREE.ConeGeometry(0.56, 0.26, 8, 1, true), 0xffffff, 0, 2.17, 0], [new THREE.CylinderGeometry(0.018, 0.018, 0.85, 4), 0xffffff, 0, 1.73, 0]]); ug.deleteAttribute('color');
+      const um = this.umb = new THREE.InstancedMesh(ug, mat, this.max); um.instanceMatrix.setUsage(THREE.DynamicDrawUsage); um.castShadow = true; um.frustumCulled = false;   // (the figures' own material: no new program)
+      um.count = 0; um.visible = false; for (let j = 0; j < this.max; j++) { um.setColorAt(j, c.setHex(0xffffff)); this.umbOwner.push(null); }
+      scene.add(um);
+      this.dress(seasonNow());
       this.n = this.wanted(); for (let i = 0; i < this.n; i++) this.spawn(this.list[i], true);
       mesh.count = (PED_RES + this.n) * PED_PARTS; for (let i = 0; i < this.n; i++) this.pose(this.list[i]);
     } finally { Math.random = sys; }
@@ -204,7 +220,7 @@ const PEDS = {
     return l[l.length - 1];
   },
   /* onto the edge from where it stands: its distance along and its offset on the new one */
-  enter(p, e) { const rx = p.x - e.a.x, rz = p.z - e.a.z; p.e = e; p.s = rx * e.dx + rz * e.dz; p.o = rx * e.ox + rz * e.oz; p.st = 'walk'; p.nx = null; p.blk = 0; p.det = 0; p.tgt = this.ahead(p.goal, e, p.s); },
+  enter(p, e) { const rx = p.x - e.a.x, rz = p.z - e.a.z; p.e = e; p.s = rx * e.dx + rz * e.dz; p.o = rx * e.ox + rz * e.oz; p.st = 'walk'; p.nx = null; p.blk = 0; p.det = 0; p.ovT = 0; p.tgt = this.ahead(p.goal, e, p.s); },   // (an override's lateral was the last edge's)
   wayIdx(w) { let i = w.pi | 0; if (i >= w.n || w.S[i] > w.s) i = 0; while (i + 1 < w.n && w.S[i + 1] <= w.s) i++; w.pi = i; return i; },
   /* may it step off the curb onto the crosswalk e? */
   canCross(p, e) {
@@ -292,7 +308,7 @@ const PEDS = {
       const ds = p.qs - p.s; if (Math.abs(ds) > 0.05) { p.s += clamp(ds, -0.9 * dt, 0.9 * dt); vt = 0.9; }   // (to its place in the rows)
       if ((p.chk -= dt) <= 0) {
         p.chk = 0.35 + 0.05 * (p.i % 4);
-        if (this.canCross(p, p.nx)) this.enter(p, p.nx);
+        if (this.canCross(p, p.nx)) { const x = p.nx; this.enter(p, x); p.oOv = clamp(p.o, -1.2, 1.2); p.ovT = x.len / p.v0; }   // (over in the line it stood in: the group does not close up)
         else if (p.t > p.pat) { const nx = this.next(p, e, true); p.t = 0; if (nx.kind === 'cross') p.nx = nx; else this.enter(p, nx); }   // (tired of waiting: another way)
       }
     } else if (p.st === 'pause') { if ((p.t -= dt) <= 0) p.st = 'walk'; }
@@ -310,7 +326,7 @@ const PEDS = {
       if (p.det > 0) {   // round something standing on the sidewalk: by on the building side while its own line is taken
         const nx = e.a.x + e.ox * oT, nz = e.a.z + e.oz * oT;
         if (this.zone(p, nx + e.dx * (p.s + 0.9), nz + e.dz * (p.s + 0.9)) === 2 || this.zone(p, nx + e.dx * (p.s - 0.8), nz + e.dz * (p.s - 0.8)) === 2) p.det = 1.5; else p.det -= dt;
-        oT = 1.15;
+        if (p.ovT <= 0) oT = 1.15;   // (unless making room for someone: else all of them in one line)
       }
     }
     p.v += clamp(vt - p.v, -7 * dt, 3 * dt);
@@ -343,11 +359,13 @@ const PEDS = {
     let k = p.i * PED_PARTS * 16;
     this.box(k, p, c, s, 0, 0.84, -0.115, sw, 0.42, 0.21, 0.84, 0.2); k += 16;
     this.box(k, p, c, s, 0, 0.84, 0.115, -sw, 0.42, 0.21, 0.84, 0.2); k += 16;
-    this.box(k, p, c, s, 0, 0.84, 0, lean, -0.31, 0.27, 0.62, 0.48); k += 16;
-    this.box(k, p, c, s, sh, 1.43, -0.315, p.phone && p.st === 'watch' ? 2.4 : -sw * 0.8, 0.28, 0.15, 0.6, 0.14); k += 16;   // (a phone held up: the arm forward and up)
-    this.box(k, p, c, s, sh, 1.43, 0.315, sw * 0.8, 0.28, 0.15, 0.6, 0.14); k += 16;
+    const W = p.win ? 1.15 : 1, aw = p.win ? 0.17 : 0.15;   // (a winter jacket: wider, longer, thicker sleeves)
+    this.box(k, p, c, s, 0, 0.84, 0, lean, -0.31, 0.27 * W, 0.62 * W, 0.48 * W); k += 16;
+    this.box(k, p, c, s, sh, 1.43, -0.315 * W, p.phone && p.st === 'watch' ? 2.4 : -sw * 0.8, 0.28, aw, 0.6, aw); k += 16;   // (a phone held up: the arm forward and up)
+    this.box(k, p, c, s, sh, 1.43, 0.315 * W, p.uOn ? 2.75 : sw * 0.8, 0.28, aw, 0.6, aw); k += 16;   // (an umbrella: the arm up)
     this.box(k, p, c, s, 0, 0.84, 0, lean, -0.765, 0.25, 0.25, 0.25); k += 16;
-    this.box(k, p, c, s, -0.02, 0.84, 0, lean, -0.85, 0.28, 0.12, 0.28);
+    if (p.win) this.box(k, p, c, s, -0.01, 0.84, 0, lean, -0.875, 0.29, 0.2, 0.29);   // (a knit hat)
+    else this.box(k, p, c, s, -0.02, 0.84, 0, lean, -0.85, 0.28, 0.12, 0.28);
   },
   update(dt) {
     const V = this.veh; V.length = 0;
@@ -361,7 +379,9 @@ const PEDS = {
     }
     if ((this.sepT -= dt) <= 0) { this.sepT = 0.2; this.sep(); }
     for (const S of this.scenes) if (!S.gathered && (S.gatherT -= dt) <= 0) this.gather(S);
-    for (let i = 0; i < this.n; i++) { const p = this.list[i]; this.tick(p, dt); this.pose(p); }
+    const r = WEATHER.rain; this.umbOpen = this.dressed !== 'winter' && (this.umbOpen ? r > 0.2 : r > 0.3);
+    for (let i = 0; i < this.n; i++) { const p = this.list[i]; this.tick(p, dt); p.uOn = this.umbOpen && p.umbr && p.st !== 'in'; this.pose(p); }
+    this.umbrellas();
     if (this.n) this.mesh.instanceMatrix.needsUpdate = true;
   },
   /* ---- room on the sidewalks ---- */
@@ -471,6 +491,28 @@ const PEDS = {
       if (p.st === 'in') { p.nextDoor = p.nextGoal = null; continue; }
       if (p.goal && p.goal.kind === 'watch') { p.goal = this.pickDoor(PED_GOALS, null); if (p.e) p.tgt = this.ahead(p.goal, p.e, p.s); }   // (on its way there: elsewhere; there or nearly: it goes on once it stands)
     }
+  },
+  /* the season's clothes: the seven boxes recoloured (once a season) */
+  dress(season) {
+    if (!this.mesh || season === this.dressed) return; this.dressed = season;
+    const w = season === 'winter', c = new THREE.Color();
+    for (const p of this.list) { p.win = w; const cols = w ? p.wcols : p.cols; for (let k = 0; k < PED_PARTS; k++) this.mesh.setColorAt(p.i * PED_PARTS + k, c.setHex(cols[k])); }
+    this.mesh.instanceColor.needsUpdate = true;
+  },
+  /* umbrellas: one instance a figure holding one (in the rain, out of doors) */
+  umbrellas() {
+    const U = this.umb, A = U.instanceMatrix.array; let k = 0, recol = false;
+    if (this.umbOpen) for (let i = 0; i < this.n; i++) {
+      const p = this.list[i]; if (!p.uOn) continue;
+      const c = Math.cos(p.yaw), s = Math.sin(p.yaw), H = p.h, j = k * 16, lx = 0.1, lz = 0.2;   // (over the raised hand's side)
+      A[j] = c * H; A[j + 1] = 0; A[j + 2] = s * H; A[j + 3] = 0; A[j + 4] = 0; A[j + 5] = H; A[j + 6] = 0; A[j + 7] = 0;
+      A[j + 8] = -s * H; A[j + 9] = 0; A[j + 10] = c * H; A[j + 11] = 0;
+      A[j + 12] = p.x + (c * lx - s * lz) * H; A[j + 13] = p.y; A[j + 14] = p.z + (s * lx + c * lz) * H; A[j + 15] = 1;
+      if (this.umbOwner[k] !== p) { this.umbOwner[k] = p; U.setColorAt(k, _pc.setHex(p.umbC)); recol = true; }
+      k++;
+    }
+    U.count = k; U.visible = k > 0;
+    if (k) U.instanceMatrix.needsUpdate = true; if (recol) U.instanceColor.needsUpdate = true;
   },
   /* (for the tests and the measurements) the figures inside a vehicle's outline right now: [figure, vehicle] */
   overlaps() {

@@ -159,3 +159,40 @@ test('a crash shuts its sidewalk and the crosswalks at its corner; a car fire sh
   expect(r.wv).toBeLessThanOrEqual(3);
   expect(r.wm + r.wv).toBeGreaterThan(0);
 });
+
+// A3: clothes
+test('in the rain about 60 % open an umbrella (not the joggers), the arm up; nothing new to compile when it starts; none in winter', async ({ wp }) => {
+  test.setTimeout(3 * 60 * 1000);
+  await wp.boot({ query: '?hour=12&sky=clear&peds=120' });
+  const r = await wp.run(() => {
+    __t.sim(20); const was = PEDS.umb.visible;
+    CFG.sky = 'rain'; let t = 0; while (WEATHER.rain < 0.5 && t < 400) { __t.sim(2); t += 2; }
+    __t.sim(4);
+    const U = PEDS.umb; U.visible = false; __t.render(); __t.render(); const prog0 = renderer.info.programs.length;   // (raining, the umbrellas hidden: then shown)
+    renderer.info.autoReset = false; renderer.info.reset(); __t.render(); const dc0 = renderer.info.render.calls; U.visible = U.count > 0;
+    const L = PEDS.list.slice(0, PEDS.n), out = L.filter(p => p.st !== 'in'), on = out.filter(p => p.uOn);
+    renderer.info.reset(); __t.render(); const dc1 = renderer.info.render.calls; renderer.info.autoReset = true;
+    const A = PEDS.mesh.instanceMatrix.array, armUp = on.every(p => { const k = (p.i * 7 + 4) * 16; return A[k + 13] - p.y > 1.6 * p.h; });   // (the umbrella arm's middle above the shoulder)
+    return { was, count: PEDS.umb.count, on: on.length, out: out.filter(p => !p.jog).length, jog: on.filter(p => p.jog).length, prog: renderer.info.programs.length - prog0, dc: dc1 - dc0, armUp, rain: WEATHER.rain };
+  });
+  expect(r.was).toBe(false);
+  expect(r.count).toBe(r.on);
+  expect(r.jog).toBe(0);
+  expect(r.on / r.out).toBeGreaterThan(0.4); expect(r.on / r.out).toBeLessThan(0.8);
+  expect(r.prog, 'programs compiled for the umbrellas').toBe(0);
+  expect(r.dc).toBe(2);   // (the umbrellas and their shadow)
+  expect(r.armUp).toBe(true);
+});
+
+test('winter: jackets, long sleeves, a hat, a bigger torso; no umbrellas in the snow; back in spring', async ({ wp }) => {
+  await wp.boot({ query: '?hour=12&season=winter&sky=rain&peds=80' });
+  const r = await wp.run(() => {
+    __t.sim(60);
+    const c = new THREE.Color(), col = (p, k) => (PEDS.mesh.getColorAt(p.i * 7 + k, c), c.getHex()), p = PEDS.list[0];
+    const w = { dressed: PEDS.dressed, torso: col(p, 2) === p.wcols[2], sleeve: col(p, 3) === p.wcols[2], hat: col(p, 6) === p.wcols[6], umb: PEDS.umb.count, win: PEDS.list.every(q => q.win) };
+    CFG.season = 'spring'; __t.sim(3);   // (updateEnvironment dresses them for the season)
+    return { w, s: { torso: col(p, 2) === p.cols[2], win: PEDS.list.some(q => q.win) } };
+  });
+  expect(r.w).toEqual({ dressed: 'winter', torso: true, sleeve: true, hat: true, umb: 0, win: true });
+  expect(r.s).toEqual({ torso: true, win: false });
+});
