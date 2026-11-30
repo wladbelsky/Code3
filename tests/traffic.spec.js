@@ -30,8 +30,8 @@ test('a code-3 run: a car ahead pulls over and stops, the unit passes it on the 
       minGap = Math.min(minGap, Math.hypot(u.pos.x - c.pos.x, u.pos.z - c.pos.z));
     }
     const passed = u.pos.x > c.pos.x + 20;
-    v.push(...__t.sim(8).violations);
-    return { v, stopped, centre, minGap, passed, after: [c.v, c.lat, c.pulled] };
+    let vMax = 0; for (let i = 0; i < 160; i++) { v.push(...__t.sim(0.05).violations); vMax = Math.max(vMax, c.v); }   // (the most it made: it may stop again for people on a crosswalk)
+    return { v, stopped, centre, minGap, passed, after: [vMax, c.lat, c.pulled] };
   });
   expect(r.v).toEqual([]);
   expect(r.passed, 'the unit got by').toBe(true);

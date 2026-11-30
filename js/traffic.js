@@ -113,12 +113,12 @@ class Civ {
   /* something standing at the curb on its right near here (a unit on scene, a wreck): its lateral distance from the lane
      and the clearance it needs → how far to ease left; `curb`: anything at the curb within 12 m, or a driveway (no pulling over) */
   obstacles(out) {
-    const c = Math.cos(this.pos.h), s = Math.sin(this.pos.h); let shift = 0, curb = false;
+    const c = Math.cos(this.pos.h), s = Math.sin(this.pos.h); let shift = 0, curb = false, room = 9;
     const test = (x, z, r) => {
       const dx = x - this.pos.x, dz = z - this.pos.z, along = dx * c + dz * s, lat = -dx * s + dz * c + this.lat;   // (from the lane's centre)
       if (along < -8 || along > 30 || lat < 0 || lat > 6) return;
       if (Math.abs(along) < 12) curb = true;
-      const need = r + this.wid / 2 + 0.3; if (lat < need) shift = Math.max(shift, need - lat);
+      const need = r + this.wid / 2 + 0.3; if (lat < need) shift = Math.max(shift, need - lat); else room = Math.min(room, lat - need);   // (room: how far over toward it it may still go)
     };
     for (const u of MOVERS) if (u.model.group.visible && ((u.state === 'on_scene' && !u.way) || (u.way && u.way === u.firstWay && u.way.s < 8 && u.v < 1.5))) test(u.pos.x, u.pos.z, u.wid / 2);   // (standing on scene, or just pulling away from the curb)
     for (const p of PROPS.cars) if (p.used) test(p.g.position.x, p.g.position.z, 2.4);
@@ -128,7 +128,7 @@ class Civ {
     // a driveway or a gate at its right (the curb it would pull over onto): not there
     const rx = this.pos.x - s * 3.5, rz = this.pos.z + c * 3.5;
     if (CITY.drives.some(r => rx > r[0] - 6 && rx < r[2] + 6 && rz > r[1] - 6 && rz < r[3] + 6)) curb = true;
-    out.shift = Math.min(1.3, shift); out.curb = curb;
+    out.shift = Math.min(1.3, shift); out.curb = curb; out.room = room;
     return out;
   }
   /* who is close behind it in its lane (within `gap` m bumper to bumper), if anyone */
@@ -241,11 +241,11 @@ class Civ {
     if (this.pulled) { if (ob.curb) { const out = this.lat > 0.3; vt = Math.min(vt, ob.shift > 0 || out ? 0 : 4); latT = Math.max(latT, out ? this.lat : 0); } else { latT = 1.2; vt = 0; } }   // (the curb taken: slow — already over toward it (a driveway come up), stay there and stand; no easing out round something there while the unit goes by on the centre line)
     if (!ob.shift) for (const o of MOVERS) if (o.latOff < -0.3 && o.model.group.visible && Math.cos(o.pos.h - this.pos.h) < -0.8) {   // (a unit coming the other way out on the centre line: room for it)
       const ca = Math.cos(this.pos.h), sa = Math.sin(this.pos.h), dx = o.pos.x - this.pos.x, dz = o.pos.z - this.pos.z, along = dx * ca + dz * sa;
-      if (along > -8 && along < 35 && Math.abs(-dx * sa + dz * ca) < 5) { latT = Math.max(latT, 0.6); break; }
+      if (along > -8 && along < 35 && Math.abs(-dx * sa + dz * ca) < 5) { latT = Math.max(latT, Math.min(0.6, ob.room)); break; }   // (not over into something standing at the curb)
     }
-    const g = this.gapCap(), bx = this.boxCap(w, this.pulled && !ob.curb), y = this.unitCap();
-    this.why = vt < 0.5 && this.pulled ? 'pull' : g < 0.5 ? 'gap' : bx < 0.5 ? 'box' : y < 0.5 ? 'yield' : '';
-    vt = Math.min(vt, g, bx, y);
+    const g = this.gapCap(), bx = this.boxCap(w, this.pulled && !ob.curb), y = this.unitCap(), pc = PEDS.capFor(this, w);   // (pc: people on its way)
+    this.why = vt < 0.5 && this.pulled ? 'pull' : g < 0.5 ? 'gap' : bx < 0.5 ? 'box' : y < 0.5 ? 'yield' : pc < 0.5 ? 'ped' : '';
+    vt = Math.min(vt, g, bx, y, pc);
     this.v = this.v < vt ? Math.min(vt, this.v + 2.2 * dt) : Math.max(vt, this.v - (this.pulled ? 4.5 : 5) * dt);
     this.lat += clamp(latT - this.lat, this.v > 0.5 ? -1.2 * dt : 0, 1.2 * dt);   // (back out toward the lane only while rolling: standing, it would edge into whoever is beside it)
     this.stillT = this.v < 0.1 ? this.stillT + dt : 0;

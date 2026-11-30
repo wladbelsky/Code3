@@ -113,8 +113,8 @@ test('a house fire shuts its sidewalk (nobody turns into it), onlookers watch it
   test.setTimeout(4 * 60 * 1000);
   await wp.boot({ query: '?hour=12&peds=150' });
   const r = await wp.run(() => {
-    __t.sim(30); CFG.calls = 0;
-    let c = null; for (let i = 0; i < 20 && !(c && c.scene instanceof FireScene); i++) { if (c) DISPATCH.calls.length = 0; c = DISPATCH.newCall('structure'); }
+    CFG.calls = 0; __t.sim(30);
+    let c = null; for (let i = 0; i < 20 && !(c && c.scene instanceof FireScene); i++) { if (c) { if (c.scene) c.scene.close(); DISPATCH.calls.length = 0; } c = DISPATCH.newCall('structure'); }
     const E = PEDS.scenes.find(E => E.S === c.scene), shut = E.shut.length;
     let into = 0, near = 0, maxW = 0, facing = true; const prev = new Map();
     for (let s = 0; s < 150 * 20; s++) {
@@ -125,7 +125,7 @@ test('a house fire shuts its sidewalk (nobody turns into it), onlookers watch it
         prev.set(p, { e: p.e, st: p.st });
         if (p.st === 'watch' && p.watch === E) { if (Math.hypot(p.x - E.ox, p.z - E.oz) < 13.9) near++; if (s % 20 === 0 && p.v < 0.05 && Math.abs(angleWrap(p.yaw - Math.atan2(E.cz - p.z, E.cx - p.x))) > 0.3 && p.t < 35) facing = false; }
       }
-      maxW = Math.max(maxW, PEDS.list.slice(0, PEDS.n).filter(p => p.st === 'watch').length);
+      maxW = Math.max(maxW, PEDS.list.slice(0, PEDS.n).filter(p => p.st === 'watch' && p.watch === E).length);   // (this fire's: a call before it may have its own)
     }
     c.scene.close(); __t.sim(2);
     const after = { scenes: PEDS.scenes.length, closed: PEDS.edges.filter(e => e.closed).length, watch: PEDS.list.slice(0, PEDS.n).filter(p => p.watch).length };
@@ -145,7 +145,7 @@ test('a crash shuts its sidewalk and the crosswalks at its corner; a car fire sh
   test.setTimeout(3 * 60 * 1000);
   await wp.boot({ query: '?hour=12&peds=150' });
   const r = await wp.run(() => {
-    __t.sim(30); CFG.calls = 0;
+    CFG.calls = 0; __t.sim(30);
     const m = DISPATCH.newCall('mva'), v = DISPATCH.newCall('vehicle'), Em = PEDS.scenes.find(E => E.S === m.scene), Ev = PEDS.scenes.find(E => E.S === v.scene);
     const shut = { walk: Em.shut.filter(e => e.kind === 'walk').length, cross: Em.shut.filter(e => e.kind === 'cross').length, car: (Ev.shut || []).length };
     let wm = 0, wv = 0;
@@ -195,4 +195,32 @@ test('winter: jackets, long sleeves, a hat, a bigger torso; no umbrellas in the 
   });
   expect(r.w).toEqual({ dressed: 'winter', torso: true, sleeve: true, hat: true, umb: 0, win: true });
   expect(r.s).toEqual({ torso: true, win: false });
+});
+
+// A4: vehicles give way to people
+test('cars and units on code 1 give way to people on crosswalks and driveways (none drives into one), a hold ends within 10 s; code 3 does not stop for them', async ({ wp }) => {
+  test.setTimeout(6 * 60 * 1000);
+  await wp.boot({ query: '?hour=12&peds=90' });
+  const r = await wp.run(() => {
+    const code3 = o => o === SUSPECT || (o.lights && (o.state === 'responding' || o.state === 'transporting' || o.state === 'turnout' || o.state === 'pullout'));
+    const out = [], held = new Map(); let holds = 0, longest = 0, c3held = 0, hit3 = 0, still = 0, lw = '';
+    const drv = PEDS.edges.reduce((n, e) => n + (e.drv ? e.drv.length : 0), 0);
+    for (let s = 0; s < 20 * 60 * 2; s++) { __t.sim(0.5);
+      for (const [p, o] of PEDS.overlaps()) {
+        if (code3(o)) { hit3++; continue; }
+        if (o.spec && Math.abs(o.v) < 0.3) { still++; continue; }   // (a unit standing: one parked over them at code 3, or swung round as it set off — they get out from under it)
+        if (out.length < 6) out.push(`${o.cs || 'car ' + o.i} (${o.state}, ${o.v.toFixed(1)} m/s) on a figure at ${p.x.toFixed(1)}, ${p.z.toFixed(1)} (${p.st} ${p.e ? p.e.kind : ''}) at T ${T.toFixed(0)}`);
+      }
+      const now = new Set(PEDS.veh.filter(o => o.pedHold && Math.abs(o.v) < 0.3));   // (held, standing)
+      for (const o of held.keys()) if (!now.has(o)) held.delete(o);
+      for (const o of now) { if (!held.has(o)) { held.set(o, T); holds++; } if (T - held.get(o) > longest) { longest = T - held.get(o); lw = (o.cs || 'car ' + o.i) + ' ' + o.state + ' pedT ' + (o.pedT ? (T - o.pedT).toFixed(1) : 0) + ' at ' + o.pos.x.toFixed(1) + ',' + o.pos.z.toFixed(1) + ' T ' + T.toFixed(1); } if (code3(o)) c3held++; }
+    }
+    return { out, holds, longest, lw, c3held, drv, hit3, still };
+  });
+  console.log('peds A4:', JSON.stringify(r));
+  expect(r.out).toEqual([]);
+  expect(r.holds, 'vehicles held for people').toBeGreaterThan(20);
+  expect(r.longest, 'the longest hold').toBeLessThan(10.6);
+  expect(r.c3held, 'code 3 held for people').toBe(0);
+  expect(r.drv, 'driveways across the sidewalks').toBeGreaterThan(10);
 });

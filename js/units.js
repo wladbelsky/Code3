@@ -216,8 +216,9 @@ class Unit {
     if (this.backUntil > T && w.s > 0.5) { this.v = 0; this.held = true; w.s = Math.max(0, w.s - 1.6 * dt); const q = this.wayAt(w, 0); this.place(q.x, q.z, q.h, w.rev, dt); return; }   // (the safety net: a few metres back along its way)
     let vt = p.v, wait = null, kind = null;
     if (!w.rev) {
-      const g = this.gapCap(), y = this.yieldCap(w), x = this.crossCap(w);
-      vt = Math.min(vt, g, y, x);
+      const g = this.gapCap(), y = this.yieldCap(w), x = this.crossCap(w), c3 = this === SUSPECT || (this.lights && (this.state === 'responding' || this.state === 'turnout' || this.state === 'pullout' || (this.state === 'transporting' && this.code3)));
+      const pc = c3 ? (this.pedHold = false, 99) : PEDS.capFor(this, w);   // (code 1 gives way to people on its way; code 3 does not: they get out of it)
+      vt = Math.min(vt, g, y, x, pc);
       if (!inStreet(this.pos.x, this.pos.z)) for (let k = 3; k <= 20 && w.s + k <= w.len; k += 1.5) { const e = w.at(w.s + k, _ub); if (inStreet(e.x, e.z)) { vt = Math.min(vt, Math.sqrt(25 + 6 * Math.max(0, k - this.len / 2))); break; } }   // (rolling out onto a street: 5 m/s at the curb line, whatever the lights)
       if (vt < 0.5) { wait = y <= g ? this.yieldTo : this.blocker; kind = wait && 'move'; }
       this.held = x < 0.5 || (vt < 0.5 && (this.enterHeld || kind === 'move'));   // (waiting for someone to move: no claim ahead either)   // (at a red light, or waiting to get onto a street: its way ahead is not claimed — Civ.unitCap)

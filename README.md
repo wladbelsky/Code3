@@ -47,7 +47,8 @@ lighter still: lower the **FPS limit** in Wallpaper Engine's settings (30 is ple
   school and the shops in the morning, home in the evening, round the park's gazebo in between; they cross on the green
   or when the street is clear, keep out of each other's way, and wait at the corners side by side; joggers run the
   sidewalks. Fewer at night, in the rain and in winter. In the rain most of them walk under umbrellas; in winter they
-  wear jackets and knit hats.
+  wear jackets and knit hats. Cars stop for them on the crosswalks and at the driveways, and so do the units on their
+  way home; a unit on a run doesn't stop — people hurry out of its way.
 
 ## Units
 
