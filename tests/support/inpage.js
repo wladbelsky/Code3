@@ -60,6 +60,12 @@
       if (!a.model.group.visible || !c.model.group.visible || (a.state === 'quarters' && c.state === 'quarters')) continue;
       if (Math.hypot(a.pos.x - c.pos.x, a.pos.z - c.pos.z) < (a.wid + c.wid) / 2) v.push(`${who(a)} and ${who(c)} overlap`);
     }
+    // people: none inside a vehicle on the move (v > 0.5) — a civilian car or a unit on code 1; code 3 does not stop for them (counted: H.hit3)
+    for (const [p, o] of PEDS.overlaps()) {
+      if (Math.abs(o.v) <= 0.5) continue;
+      if (o === SUSPECT || (o.lights && (o.state === 'responding' || o.state === 'transporting' || o.state === 'turnout' || o.state === 'pullout'))) { H.hit3 = (H.hit3 || 0) + 1; continue; }
+      v.push(`${o.cs ? who(o) : 'car ' + o.i} (${o.v.toFixed(1)} m/s) on a figure at ${p.x.toFixed(1)}, ${p.z.toFixed(1)} (${p.st})`);
+    }
     // helicopters: known states, never below the ground or the pad, the rotor up to speed whenever they are off it
     for (const h of HELIS) {
       if (!HELI_STATES[h.state] || !TILE_STATES[h.state]) v.push(`unknown state ${who(h)}`);

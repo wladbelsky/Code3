@@ -93,6 +93,27 @@ test('no pedestrians with CFG.peds 0', async ({ wp }) => {
   expect(r).toEqual({ n: 0, count: 21, drawn: false });
 });
 
+test('the peds property: more of them, then none (they go in or off the screen, never vanish in view); PEDS.update well under 0.3 ms at 60', async ({ wp }) => {
+  test.setTimeout(4 * 60 * 1000);
+  await wp.boot({ query: '?hour=12' });
+  const r = await wp.run(() => {
+    CFG.calls = 0; __t.sim(30); const n0 = PEDS.n; __t.sim(60);
+    const bl = [];
+    for (let b = 0; b < 5; b++) { const t0 = performance.now(); for (let i = 0; i < 40; i++) PEDS.update(0.05); bl.push((performance.now() - t0) / 40); }
+    const ms = bl.sort((a, b) => a - b)[2], n60 = PEDS.n;
+    __t.props({ peds: 120 }); __t.sim(90); const up = PEDS.n;
+    __t.props({ peds: 60 }); __t.sim(5);
+    __t.props({ peds: 0 }); let vanished = 0;
+    for (let s = 0; s < 600 && PEDS.n; s++) { const before = PEDS.list.slice(0, PEDS.n).filter(p => p.st !== 'in' && VIEW.onScreen(new V3(p.x, 1, p.z), 0.12)); __t.sim(1); for (const p of before) if (PEDS.list.indexOf(p) >= PEDS.n && p.st !== 'in' && VIEW.onScreen(new V3(p.x, 1, p.z), 0)) vanished++; }
+    return { n0, n60, up, ms, end: PEDS.n, vanished, count: PEDS.mesh.count, cfg: CFG.peds };
+  });
+  expect(r.n0).toBeGreaterThan(30);
+  expect(r.up).toBeGreaterThan(r.n0 + 30);
+  expect(r.n60).toBeLessThanOrEqual(60);
+  expect(r.ms).toBeLessThan(0.3);
+  expect(r).toMatchObject({ end: 0, vanished: 0, count: 21, cfg: 0 });
+});
+
 // A2: room on the sidewalks, the scenes shut off, onlookers
 test('room on the sidewalks: walkers keep apart (far fewer close pairs than without), those waiting at a corner stand apart', async ({ wp }) => {
   test.setTimeout(4 * 60 * 1000);

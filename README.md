@@ -43,12 +43,13 @@ lighter still: lower the **FPS limit** in Wallpaper Engine's settings (30 is ple
   early, the roads go dark and shine with the street lights and the red and blue of the light bars, and there are more
   crashes. In winter it snows harder instead; fog comes in the mornings.
 - **Town name** property: on the station, police, hospital and school signs and on the panel.
-- **Pedestrians** (still being built out): people walk from door to door — out of the houses and apartments to the
+- **Pedestrians**: people walk from door to door — out of the houses and apartments to the
   school and the shops in the morning, home in the evening, round the park's gazebo in between; they cross on the green
   or when the street is clear, keep out of each other's way, and wait at the corners side by side; joggers run the
   sidewalks. Fewer at night, in the rain and in winter. In the rain most of them walk under umbrellas; in winter they
   wear jackets and knit hats. Cars stop for them on the crosswalks and at the driveways, and so do the units on their
-  way home; a unit on a run doesn't stop — people hurry out of its way.
+  way home; a unit on a run doesn't stop — people hurry out of its way. Property **Pedestrians**
+  sets how many by day (0 … 160, 60 by default; 0: none).
 
 ## Units
 

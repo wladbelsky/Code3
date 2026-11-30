@@ -131,7 +131,7 @@ const PEDS = {
         if (this.rnd() < 0.4) wcols[0] = wcols[1] = this.pick([0x1e1e22, 0x2a3040, 0x3a3a3e]);   // (warm trousers)
         this.list.push({ i, e: null, s: 0, o: 0, lat: this.r(0.25, 1.0), v0: jog ? this.r(2.6, 3.2) : this.r(...PED_V), jog, v: 0, x: 0, z: 0, yaw: 0, ph: this.r(0, TAU), amp: 0, h: this.r(0.9, 1.07),
           st: 'walk', nx: null, t: 0, pat: 0, chk: 0, det: 0, blk: 0, near: [], nearT: this.r(0, 0.4), goal: null, from: null, door: null, tgt: -1, pts: null, pk: 0, pend: '', buf: [],
-          oOv: 0, ovT: 0, vCap: 9, capT: 0, qs: 0, qo: 0, al: 0, dir: 1, watch: null, spot: null, phone: false, nextDoor: null, nextGoal: null, vx: 0, vz: 0, drvOK: null, drvT: 0, dash: 0, esc: 0, escRev: -99, dBlk: false,
+          oOv: 0, ovT: 0, vCap: 9, capT: 0, qs: 0, qo: 0, al: 0, dir: 1, watch: null, spot: null, phone: false, nextDoor: null, nextGoal: null, vx: 0, vz: 0, drvOK: null, drvT: 0, dash: 0, esc: 0, escRev: -99, dBlk: false, nose: 0,
           cols, wcols, win: false, umbr: !jog && this.rnd() < 0.6, umbC: this.pick(PED_UMB), uOn: false });
       }
       for (let k = 0; k < PED_RES; k++) this.roles.push({ i: k, role: true, st: 'in', x: 0, y: 0, z: 0, yaw: 0, v: 0, ph: 0, amp: 0, h: 1, win: false, phone: false, uOn: false, kneel: false, vx: 0, vz: 0 });
@@ -329,6 +329,11 @@ const PEDS = {
     }
     return r;
   },
+  /* by the nose of a vehicle standing for someone (its way runs over this corner) */
+  byNose(p) {
+    for (const o of p.near) { if (!o.pedHold || Math.abs(o.v) > 0.5 || !o.model.group.visible) continue; const dx = p.x - o.pos.x, dz = p.z - o.pos.z, c = Math.cos(o.pos.h), s = Math.sin(o.pos.h), al = dx * c + dz * s; if (al > o.len / 2 - 2 && al < o.len / 2 + 4 && Math.abs(-dx * s + dz * c) < o.wid / 2 + 1.5) return o; }
+    return null;
+  },
   /* inside a vehicle's outline itself (not only the margin round it) */
   inBody(p) {
     for (const o of p.near) { if (!o.model.group.visible) continue; const dx = p.x - o.pos.x, dz = p.z - o.pos.z, c = Math.cos(o.pos.h), s = Math.sin(o.pos.h); if (Math.abs(dx * c + dz * s) < o.len / 2 + 0.15 && Math.abs(-dx * s + dz * c) < o.wid / 2 + 0.15) return true; }
@@ -356,7 +361,7 @@ const PEDS = {
     }
     if (p.st === 'watch') {
       p.v = Math.max(0, p.v - 3 * dt);
-      if ((p.t -= dt) <= 0 || !p.watch) this.unwatch(p);
+      if ((p.t -= dt) <= 0 || !p.watch || (p.near.length && this.zone(p, p.x, p.z))) this.unwatch(p);   // (a vehicle pulled up over the spot, or coming: on its way — out from beside it)
       return p.watch ? Math.atan2(p.watch.cz - p.z, p.watch.cx - p.x) : p.yaw;
     }
     const q = p.pts[p.pk], dx = q[0] - p.x, dz = q[1] - p.z, d = Math.hypot(dx, dz);
@@ -379,6 +384,10 @@ const PEDS = {
       const ds = p.qs - p.s; if (Math.abs(ds) > 0.05) { p.s += clamp(ds, -0.9 * dt, 0.9 * dt); vt = 0.9; }   // (to its place in the rows)
       if ((p.chk -= dt) <= 0) {
         p.chk = 0.35 + 0.05 * (p.i % 4);
+        const bn = this.byNose(p);
+        if (bn) { if (e.kind === 'walk') p.nose = T + 5; else {   // (a long one held for it, its nose over the corner: back a few steps up its sidewalk — sep; come over a crosswalk: off along a sidewalk, away from it)
+          let best = null, bd = -9; for (const o of e.b.out) if (o.kind === 'walk' && !o.closed) { const d = o.dx * (p.x - bn.pos.x) + o.dz * (p.z - bn.pos.z); if (d > bd) { bd = d; best = o; } }
+          if (best) { this.enter(p, best); return yt; } } }
         if (this.canCross(p, p.nx)) { const x = p.nx; this.enter(p, x); p.oOv = clamp(p.o, -1.2, 1.2); p.ovT = x.len / p.v0; }   // (over in the line it stood in: the group does not close up)
         else if (p.t > p.pat) { const nx = this.next(p, e, true); p.t = 0; if (nx.kind === 'cross') p.nx = nx; else this.enter(p, nx); }   // (tired of waiting: another way)
       }
@@ -400,7 +409,7 @@ const PEDS = {
         if ((p.blk += dt) > (cross ? 2.5 : p.dBlk ? 4 : 14) && e.rev) { p.e = e = e.rev; p.s = e.len - p.s; p.blk = 0; p.det = 0; p.tgt = this.ahead(p.goal, e, p.s); }   // (shut in: back the way it came — off a crosswalk sooner: the vehicle across it may be waiting for this one)
       } else if (p.blk > 0) p.blk = Math.max(0, p.blk - dt);
       if (b !== 1 && !cross && e.drv.length && !(p.esc > 0)) {   // a driveway ahead: stepped onto like a crosswalk
-        const D = e.drv.find(d => p.s < d.s0 && p.s > d.s0 - 1.5);
+        const D = e.drv.find(d => p.s < d.s0 && p.s > d.s0 - 2.6);   // (waiting a step back: a long one's nose swings over the sidewalk beside the driveway)
         if (D && p.drvOK !== D) { if (this.canCross(p, D) || (p.drvT += dt) > 20) { p.drvOK = D; p.drvT = 0; } else vt = 0; }
       }
       if (p.det > 0) {   // round something standing on the sidewalk: by on the building side while its own line is taken
@@ -430,7 +439,10 @@ const PEDS = {
     if ((this.manT -= dt) <= 0) {   // more of them or fewer: the last one of the pool, while it is off the screen
       this.manT = 0.5; const want = this.wanted();
       if (this.n < want) { if (this.spawn(this.list[this.n], T < 2)) this.n++; }
-      else if (this.n > want) { const p = this.list[this.n - 1]; if (p.st === 'in' || !VIEW.onScreen(_pv.set(p.x, 1, p.z), 0.12)) this.n--; }   // (gone in, or off the screen)
+      else if (this.n > want) for (let k = this.n - 1; k >= 0; k--) {   // (one gone in, or off the screen — any of them: it takes the last slot, the last one takes its)
+        const p = this.list[k]; if (p.watch || p.nextDoor || !(p.st === 'in' || !VIEW.onScreen(_pv.set(p.x, 1, p.z), 0.12))) continue;
+        this.drop(k); break;
+      }
       this.mesh.count = (PED_RES + this.n) * PED_PARTS;
     }
     if ((this.sepT -= dt) <= 0) { this.sepT = 0.2; this.sep(); }
@@ -448,6 +460,13 @@ const PEDS = {
     if (this.n || this.rolesOn) this.mesh.instanceMatrix.needsUpdate = true;
     this.rolesOn = this.roles.some(r => r.st !== 'in');
   },
+  /* the figure at list[k] out of the pool: swapped with the last one in use (their instance slots too, so slot = PED_RES + index) */
+  drop(k) {
+    const L = this.list, j = this.n - 1, a = L[k], b = L[j];
+    if (k !== j) { L[k] = b; L[j] = a; const ia = a.i; a.i = b.i; b.i = ia; this.recolor(a); this.recolor(b); this.pose(b); }
+    this.n--;
+  },
+  recolor(p) { const cols = p.win ? p.wcols : p.cols; for (let k = 0; k < PED_PARTS; k++) this.mesh.setColorAt(p.i * PED_PARTS + k, _pc.setHex(cols[k])); this.mesh.instanceColor.needsUpdate = true; },
   /* (A5) a reserved figure for a scene: its colours (legs, shirt, arms, skin, head), shown where it stands; `unrole` hides it again */
   role(k, cols, h) {
     const r = this.roles[k]; r.st = 'run'; r.h = h; r.kneel = false; r.v = r.vx = r.vz = r.amp = 0; r.win = this.dressed === 'winter';
@@ -472,6 +491,7 @@ const PEDS = {
       for (const p of this.road) {
         const dx = p.x - o.pos.x, dz = p.z - o.pos.z, al = dx * c + dz * sn; if (Math.abs(dx) > o.len + 6 || Math.abs(dz) > o.len + 6) continue;
         if (al > o.len / 2 - 3 && al < o.len / 2 + 1.5 && Math.abs(-dx * sn + dz * c) < o.wid / 2 + 1.2) return 0;
+        if (Math.abs(al) < o.len / 2 + 0.5 && Math.abs(-dx * sn + dz * c) < o.wid / 2 + 0.5) return 0;   // (nor with someone at its side: they go by it)
         for (let i = i0; i < w.n && w.S[i] <= w.s + o.len / 2 + 2.5; i++) if (w.S[i] >= w.s + o.len / 2 - 1.5 && Math.hypot(w.X[i] - p.x, w.Z[i] - p.z) < hw) return 0;   // (nor where its nose turns to in the next metres)
       }
       return 99;
@@ -484,6 +504,9 @@ const PEDS = {
       if (Math.abs(p.x - o.pos.x) > R || Math.abs(p.z - o.pos.z) > R) continue;
       const dx = p.x - o.pos.x, dz = p.z - o.pos.z, al = dx * c + dz * sn;
       if (turn && al < 0 && al > -o.len / 2 - 0.6 && Math.abs(-dx * sn + dz * c) < o.wid / 2 + 1.6) { best = 0; break; }   // (someone by its tail: it waits)
+      const lt = Math.abs(-dx * sn + dz * c);
+      if (v < 2.5 && w.s < o.len + 2 && Math.abs(al) < o.len / 2 + 1 && lt < o.wid / 2 + 1.8) { best = 0; break; }   // (pulling away from a curb, parked at an angle: its tail and nose swing over the sidewalk)
+      if (turn && al > o.len / 2 - 1.5 && al < o.len / 2 + 3 && lt < o.wid / 2 + 1.2) { best = 0; break; }   // (a long one in a turn: its nose runs off its way's curve, over the corner — byNose steps them back)
       const sw = v < 0.5 && o.len > 7 && p.v > 0.3; if (v < 2 && Math.abs(al) < o.len / 2 + (sw ? 0.5 : 0) && Math.abs(-dx * sn + dz * c) < o.wid / 2 + (sw ? 1.3 : 0.6)) { best = 0; break; }   // (beside its body: a long one standing waits for those walking by before it pulls away — its tail swings out)   // (right beside it, moving off: it waits — its body sweeps out as it turns)
       const ft = inBox ? 0.8 : 1.5, mx = p.vx * ft, mz = p.vz * ft, mm = mx * mx + mz * mz;   // (where it walks in the next 1.5 s — in a box 0.8: no waiting there for those still well short of its way)
       for (let i = this.wayIdx(w), sEnd = w.s + reach; i < w.n && w.S[i] <= sEnd; i++) {
@@ -526,6 +549,7 @@ const PEDS = {
         const p = l[k], e = p.e;
         if (k < PED_SLOTS.length) { const x = n.x + n.qx * PED_SLOTS[k][0] - e.a.x, z = n.z + n.qz * PED_SLOTS[k][1] - e.a.z; p.qs = x * e.dx + z * e.dz; p.qo = x * e.ox + z * e.oz; }
         else { const j = k - PED_SLOTS.length; p.qs = e.len - 1.7 - Math.floor(j / 3) * 0.8; p.qo = [0.3, 1.1, -0.5][j % 3]; }
+        if (p.nose > T && e.kind === 'walk') p.qs = Math.min(p.qs, e.len - 5);   // (back up its sidewalk — never back out onto a crosswalk it came over)
       }
     }
   },

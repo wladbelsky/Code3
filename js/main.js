@@ -29,6 +29,7 @@ window.wallpaperPropertyListener = {
     if (has('callfrequency')) CFG.calls = p.callfrequency.value;
     if (has('traffic')) CFG.traffic = p.traffic.value;
     if (has('visitors')) CFG.visitors = p.visitors.value;
+    if (has('peds') && !QS.has('peds')) CFG.peds = p.peds.value;   // (PEDS.wanted reads it: they come and go off the screen)
     if (has('shadows')) CFG.shadows = p.shadows.value;
     if (has('season') && !QS.has('season')) CFG.season = p.season.value;
     if (has('weather')) CFG.weather = p.weather.value;

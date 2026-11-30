@@ -380,7 +380,7 @@ class Unit {
         }
         continue;
       }
-      if (o.v < 0.5 && o.latOff < -0.3) {   // standing out on the centre line (waiting for a car it passes): its body is in the way whoever's turn it is — by it, not through it
+      if (o.v < 0.5 && (o.latOff < -0.3 || o.pedHold)) {   // standing out on the centre line (waiting for a car it passes), or for someone on foot (half round a turn, its tail out in the lane): its body is in the way whoever's turn it is — by it, not through it
         const e = o.len / 2 - o.wid / 2, ec = Math.cos(o.yaw) * e, es = Math.sin(o.yaw) * e, Rb = (this.wid + o.wid) / 2 + 0.1; let hit = false;
         for (let k = 2; k <= hkOf(this) && w.s + k <= w.len && !hit; k += 1.5) {
           const p = this.wayAt(w, k);

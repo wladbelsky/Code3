@@ -17,8 +17,9 @@ dispatch board), the splash and the settings drawer to match — done (see "Pane
 preview GIF, screenshots, README — done; left: the Workshop upload (by hand, from WE) and GitHub Pages for the live demo.
 **After stage 9** (approved, in this order): civilian headlights at night — done; drills at the station in quiet hours —
 done; routine vehicles (school bus, garbage truck, delivery van) — done; weather (rain / fog, wet reflections, more crashes) — done;
-2nd-alarm fires with the neighbouring districts' units joining — done; a police pursuit with Air 1 — done; pedestrians **last, as a
-concept first** (a basic model, screenshots and a performance measurement before building it out). Also: in the browser
+2nd-alarm fires with the neighbouring districts' units joining — done; a police pursuit with Air 1 — done; pedestrians — done (A1 doors and goals, A2 room
+and onlookers, A3 umbrellas / winter, A4 vehicles give way, A5 the foot pursuit, A5a the crews as the same figure, A6 the
+`peds` property, tests, docs: see "Pedestrians"). Also: in the browser
 the ⚙ Settings button overlapped the CAD terminal — done (it sits bottom left, under the 58 px the panel and the terminal keep free).
 Original work in the genre: no names, logos, models or assets of existing games or real departments; the town is
 fictional (default FAIRHAVEN).
@@ -41,7 +42,7 @@ fictional (default FAIRHAVEN).
 | `js/roads.js` | `ROADS`: the street graph (crossings + far ends), `route(from, to)` (Dijkstra over node × heading: no U-turns on screen), `lane` (right-hand offsets), `way(from, to, pre, post, o)`; `Way` (rounded, sampled polyline with headings and a curvature / braking speed limit) — see "Units & traffic" |
 | `js/units.js` | `UNIT_TYPES`, `ROSTER`, `HOSP` (the ER places), `Unit` (homes, run state machine, zones, traffic rules, light bars; `radio` / `short` names, `callRef`; `transport` / `leaveHospital`; `redeploy` (curb to curb on a call); the ladder's aerial: `aimAerial`, `aerialTip`, `aerialK` / `aerialWant`), `UNITS`, `ZONES`, `houseDest` / `farDest`; `Visitor`, `VISITORS`, `VISITS`, `MOVERS`, `offEnd` / `throughWay` — see "Units & traffic" |
 | `js/traffic.js` | `CIVS` (a pool of `CIV_MAX` civilian cars), `Civ` (spawn off screen → across town → off screen; following, crossings and their boxes `CIV_BOXES`, giving way to units `unitCap`, pulling over for code 3, easing round obstacles, backing off), `TRAFFIC` (spawning by `trafficWanted`: `CFG.traffic` by the hour), `wayBoxes`, `boxConflict`, `alongStreet` — see "Civilian traffic" |
-| `js/peds.js` | `PEDS`: pedestrians (being built out per the plan, A1–A5 done): one InstancedMesh of seven-box figures (the first `PED_RES` 3 slots: `PEDS.roles`, zero matrices unless a scene places them — `role` / `unrole` / `step`, `kneel` in `pose`; `pedBox` / `pedPose` (shared with `CREW`) write each matrix's w: zeroed while inside), a graph of sidewalk corners and crosswalks, crossing on the green / when clear, stopping short of vehicles' paths; trips door to door (`PED_DOORS` from `CITY.doors`, goals by the hour `PED_GOALS` / `PED_FROM`, `distTo`: Dijkstra per door; 'in' = hidden inside, the park strolled round: 'linger'); joggers wander; room (`sep`, every 0.2 s: buckets per edge pair `pid`, passing / meeting / a runner behind, rows at a corner `PED_SLOTS`); scenes (`sceneOpen` from `SCENES.open`, `close`: `e.closed` shut sidewalks / a crash's crosswalks, penalised in `distTo` (`gen`), `gather`: onlookers 'watch' 14–30 m off (`hidden`: not behind a building from the camera), `release` from `SCENES.update` / `reset`); clothes (`umb`: umbrellas in the rain, the figures' own material — no new program — hidden while none is open, `uOn` raises the arm; `dress(season)` from `updateEnvironment`: winter colours `wcols` and `p.win` in pose); vehicles give way (`road`: the figures out of doors with `vx` / `vz`; `capFor(o, w)` from `Civ.update` and `Unit.drive` — not code 3: stops 1.2 m short of a figure within wid/2 + 0.9 (+0.7 long ones) of its way now or within 1.5 s; `pedHold` = standing for `zone` / `canCross`; 10 s held → `pedIgnore` 4 s, creeping (still not into one at its bumper or where its nose turns to in the next metres; a figure on a crosswalk in its path runs back if on over runs into it); a long one turning waits for those by its tail (it swings wide); driveways `e.drv` crossed like crosswalks; `canCross` scans a way from the vehicle's tail and a long one's 1.8 m wider; `esc`: out from beside a standing one); `CFG.peds` (`?peds=`), `PEDS.overlaps()`, `PEDS.trips` |
+| `js/peds.js` | `PEDS`: pedestrians (see "Pedestrians"): one InstancedMesh of seven-box figures (the first `PED_RES` 3 slots: `PEDS.roles`, zero matrices unless a scene places them — `role` / `unrole` / `step`, `kneel` in `pose`; `pedBox` / `pedPose` (shared with `CREW`) write each matrix's w: zeroed while inside), a graph of sidewalk corners and crosswalks, crossing on the green / when clear, stopping short of vehicles' paths; trips door to door (`PED_DOORS` from `CITY.doors`, goals by the hour `PED_GOALS` / `PED_FROM`, `distTo`: Dijkstra per door; 'in' = hidden inside, the park strolled round: 'linger'); joggers wander; room (`sep`, every 0.2 s: buckets per edge pair `pid`, passing / meeting / a runner behind, rows at a corner `PED_SLOTS`); scenes (`sceneOpen` from `SCENES.open`, `close`: `e.closed` shut sidewalks / a crash's crosswalks, penalised in `distTo` (`gen`), `gather`: onlookers 'watch' 14–30 m off (`hidden`: not behind a building from the camera), `release` from `SCENES.update` / `reset`); clothes (`umb`: umbrellas in the rain, the figures' own material — no new program — hidden while none is open, `uOn` raises the arm; `dress(season)` from `updateEnvironment`: winter colours `wcols` and `p.win` in pose); vehicles give way (`road`: the figures out of doors with `vx` / `vz`; `capFor(o, w)` from `Civ.update` and `Unit.drive` — not code 3: stops 1.2 m short of a figure within wid/2 + 0.9 (+0.7 long ones) of its way now or within 1.5 s; `pedHold` = standing for `zone` / `canCross`; 10 s held → `pedIgnore` 4 s, creeping (still not into one at its bumper or where its nose turns to in the next metres; a figure on a crosswalk in its path runs back if on over runs into it); a long one turning waits for those by its tail (it swings wide); driveways `e.drv` crossed like crosswalks; `canCross` scans a way from the vehicle's tail and a long one's 1.8 m wider; `esc`: out from beside a standing one); `CFG.peds` (property `peds`, `?peds=`; `drop(k)` swaps a figure into the last slot as it goes in / off the screen), `PEDS.overlaps()`, `PEDS.trips` |
 | `js/radio.js` | line pools (`DISPATCH_LINES`, `ACK_LINES`, `ON_SCENE`, `UPDATE_LINES`, `CLEAR_LINES`…), `radioLine(pool, vars)`, load tiers, `cadNow`, `RADIO` (the queue the terminal prints) — see "CAD" |
 | `js/incidents.js` | `INCIDENT_TYPES`, sites (houses, `BUSINESSES`, street spots, crossings, far ends), `pickSite`, `siteSlots`, `siteDest` |
 | `js/dispatch.js` | `DISPATCH` (calls, assignment, the call's course, `onState`), `TERM` (the CAD terminal DOM) |
@@ -53,12 +54,12 @@ fictional (default FAIRHAVEN).
 | `js/properties.js` | **generated** from `project.json` — do not edit by hand |
 | `js/settings.js` | browser-only settings drawer, demo beat, audio-file player (returns early inside WE) |
 | `tools/gen_properties.py` | regenerates `js/properties.js` |
-| `tools/preview.spec.js` | renders image candidates (`powershell -ExecutionPolicy Bypass -File tools/test.ps1 -c tools/preview.config.js [-g gif]` → `test-results/gif-<seed>.gif` animated 256², scene only (a dusk house fire, the aerial up), + `-sheet.png` stills: the Workshop preview `preview.gif` from `project.json` — WE takes ≤ 256 px, < 1 MB (aim < 500 KB), encoded with the `gifenc` devDependency; `test-results/<scene>-<seed>.jpg` 1280x720 for each of `SCENES` (`-g "night,"` for one), `screenshots/<scene>.jpg` in README.md; copy the best over them). A scene whose moment never comes fails |
-| `tests/`, `playwright.config.js`, `package.json` | automated tests (Playwright Test) — see "Running & testing"; `tools/test.ps1` runs them in Docker, `.github/workflows/tests.yml` in CI |
+| `tools/preview.spec.js` | renders image candidates (`powershell -ExecutionPolicy Bypass -File tools/test.ps1 -c tools/preview.config.js [-g gif]` → `test-results/gif-<seed>.gif` animated 256², scene only (a dusk house fire, the aerial up), + `-sheet.png` stills: the Workshop preview `preview.gif` from `project.json` — WE takes ≤ 256 px, < 1 MB (aim < 500 KB), encoded with the `gifenc` devDependency; `test-results/<scene>-<seed>.jpg` 1280x720 for each of `SCENES` (the walkers: `peds` / `pedtown` / `pednight`, `footchase`) (`-g "night,"` for one), `screenshots/<scene>.jpg` in README.md; copy the best over them). A scene whose moment never comes fails |
+| `tests/`, `playwright.config.js`, `package.json` | automated tests (Playwright Test) — see "Running & testing" (the walkers: `peds.spec.js`, `footchase.spec.js`); `tools/test.ps1` runs them in Docker, `.github/workflows/tests.yml` in CI |
 
 ## Rules / conventions
 - **After changing any JS/CSS file, bump the cache-buster** `?v=N` on all `<script>`/`<link>` tags in
-  `index.html` (WE's CEF caches aggressively). Current: `v=31`.
+  `index.html` (WE's CEF caches aggressively). Current: `v=32`.
 - **New WE property**: add it to `project.json`, read it in `applyUserProperties` (`main.js`) into `CFG`,
   then run `python tools/gen_properties.py`. Property `order` decides the browser-drawer group
   (0–9 camera/time, 10–19 audio/calls, 20–29 terrain & season, 30–39 panel & terminal, 40–49 units, 50–59 town).
@@ -170,6 +171,29 @@ fictional (default FAIRHAVEN).
 - **Light bars**: `flash(on, a)` swaps the segments' materials and the glow points' `userData.on` only on a change; with
   music (`AUD.gate` > 0.5: a few seconds in) every beat swaps the sides, otherwise they alternate at ~2.4 Hz.
 
+## Pedestrians (`js/peds.js`; property `peds`, URL `?peds=`)
+- **How many**: `CFG.peds` (property `peds`, 0–160, default 60, order 43) by day; fewer at night, in the rain and in winter.
+  The pool is built for the maximum once; `n` live in slots `PED_RES + idx` (`list[idx].i === PED_RES + idx`), `mesh.count`
+  up to the last. Fewer wanted: a figure is dropped only when it is 'in' or off the screen (`drop(k)`: swapped into the
+  last slot, colours rewritten) — never vanishes in view. 0: all of them gone once they have gone in or off the screen.
+- **Where**: door to door (`PED_DOORS`, goals by the hour), the park strolled round, joggers; the sidewalk / crosswalk
+  graph (crossing on the green or when clear; `sep` keeps them apart); scenes shut sidewalks and gather onlookers
+  (`sceneOpen` / `close` / `gather` / `release`); umbrellas in the rain (not winter), winter colours (`dress`).
+  An onlooker whose spot a vehicle pulls up over (or whose path comes over it) goes on (`unwatch`); a driveway is
+  waited for 2.6 m short of it (a long one's nose swings over the sidewalk beside it); those waiting at a corner by the
+  nose of a vehicle held for them step back (`byNose` → `p.nose`, `sep` puts their place 5 m up the sidewalk; come
+  over a crosswalk: off along the sidewalk leading away). `capFor` also holds a vehicle pulling away from a curb
+  (`w.s` < its length, < 2.5 m/s) for anyone by its body + 1.8 m (parked at an angle, its tail swings over the
+  sidewalk) and a long one in a turn for anyone by its nose (it runs outside the Way's curve).
+- **Vehicles** give way through `PEDS.capFor` (civilians and code 1, not code 3; held 10 s → `pedIgnore` creep), the
+  figures step out of the way of code 3 (`esc`). Scenes borrow the reserved slots (`PEDS.roles`: the foot pursuit);
+  crews on scene are `CREW`, the same seven-box figure.
+- **Tested** (`peds.spec.js`, `footchase.spec.js`): doors and goals, never inside a building (`CITY.solids`), room
+  between walkers, shut sections empty, onlookers, umbrellas only in the rain and not in winter, winter colours, none at
+  `peds` 0, no geometry leaks, `PEDS.update` ≤ 0.3 ms at 60 (≈ 0.1). **Harness invariant** (`checkInvariants`): no figure
+  inside the body of a civilian car or a code-1 unit moving > 0.5 m/s; code 3 (and the pursuit's suspect) only counted
+  (`H.hit3`).
+
 ## CAD (`js/dispatch.js`, `js/incidents.js`, `js/radio.js`)
 - **Calls**: every `600 / CFG.calls` s × (1 … 0.14 with `LOAD`) × rand, at most `maxOpen()` open (3 quiet … `MAX_CALLS` 6); the type by the load
   tier's weights (`INCIDENT_TYPES.w` = [routine, busy, surge]) among types whose first unit type has someone free.
@@ -265,7 +289,7 @@ fictional (default FAIRHAVEN).
   (`yieldCap`; arrivals within 1.2 s of each other: one fixed order, code 3 then the roster — each one's own estimate
   would flip). A pulled-over car that comes up to a driveway stays where it is while the unit goes by.
 - **Bodies count**: a unit that another gives way to still stops for its body where it stands (pulling out across
-  the street), and so does one meeting a unit standing out on the centre line (waiting for a car it passes: the turn by way
+  the street), and so does one meeting a unit standing out on the centre line or standing for someone on foot (`pedHold`: half round a turn, its tail out in the lane) (waiting for a car it passes: the turn by way
   points alone had it drive through the body); its own way is checked where it will really drive (`wayAt`: out on the centre line while passing); it
   does not go out to pass with another unit standing or crossing on the centre line ahead (`centreBlocked`). A car moves
   back toward the lane only while rolling (standing it would edge into whoever is beside it). A routine vehicle backs
@@ -390,6 +414,7 @@ fictional (default FAIRHAVEN).
     `RT()` on simulated time, Wallpaper Engine mode (audio fed by `__t.sim(sec, { audio: true/false })`).
   - `tests/support/inpage.js` (`window.__t`): `sim` runs `checkInvariants()` after every step; `sample` (pixels);
     `geometries` (leak check); `props` (apply WE properties).
+  - `checkInvariants` also flags a figure inside a moving civilian car / code-1 unit (see "Pedestrians").
   - `repo.spec.js` checks the cache-buster (all tags equal, matches "Current: `v=N`" here), the load order line above,
     and that `js/properties.js` is regenerated.
 - **Close-ups in the browser**: `CFG.zoom = 320; CAM_TGT.set(x, 0, z); updateCamera()`; hide the UI with

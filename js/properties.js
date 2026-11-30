@@ -114,6 +114,14 @@ const WE_PROPERTIES = {
   "max": 24,
   "value": 16
  },
+ "peds": {
+  "order": 43,
+  "text": "Pedestrians on the sidewalks (by day)",
+  "type": "slider",
+  "min": 0,
+  "max": 160,
+  "value": 60
+ },
  "visitors": {
   "order": 42,
   "text": "Units from other districts passing through",

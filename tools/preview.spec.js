@@ -49,7 +49,10 @@ const SCENES = {
   // a pursuit at night: the red sedan, a sheriff's cruiser right behind it, Air 1 over them
   pursuit: { hour: 22, season: 'summer', zoom: 130, at: [0, 0], prep: () => { CFG.calls = 0; DISPATCH.newCall('pursuit'); },
     until: () => { const S = SUSPECT, c = DISPATCH.calls[0]; CAM_TGT.set(S.pos.x + 12, 0, S.pos.z - 12); updateCamera(); return S.state === 'responding' && Math.abs(S.pos.x) < 110 && Math.abs(S.pos.z) < 110 && c.units.some(u => u.aid && u.state === 'responding' && Math.hypot(u.pos.x - S.pos.x, u.pos.z - S.pos.z) < 70); } },
-  // pedestrians (a concept): one of them halfway over a signalled crosswalk, others near; the town by day; an evening
+  // a foot pursuit: the runner over a crosswalk, the officer close behind
+  footchase: { hour: 16, season: 'summer', zoom: 300, at: [0, 0], prep: () => { CFG.calls = 0; DISPATCH.newCall('foot'); },
+    until: () => { const S = DISPATCH.calls[0].scene; if (S.ph !== 'run' || S.sus.s < 12) return false; CAM_TGT.set(S.sus.x, 0, S.sus.z); updateCamera(); return S.P.path.some(e => e.kind === 'cross' && Math.hypot(e.cx - S.sus.x, e.cz - S.sus.z) < 5); } },
+  // pedestrians: one of them halfway over a signalled crosswalk, others near; the town by day; an evening
   peds: { hour: 13, season: 'summer', zoom: 330, at: [50, 50], prep: () => { CFG.calls = 0; __t.sim(30); },
     until: () => { const L = PEDS.list.slice(0, PEDS.n), p = L.find(p => p.e && p.st === 'walk' && p.e.kind === 'cross' && p.e.sig && p.s > 3 && p.s < 8 && L.filter(q => Math.hypot(q.x - p.x, q.z - p.z) < 15).length > 3); if (p) { CAM_TGT.set(p.e.kx, 0, p.e.kz); updateCamera(); } return !!p; } },
   // (the figure itself: eight of them set out in a row on Main St's sidewalk, at different points of the stride; the last two running)
