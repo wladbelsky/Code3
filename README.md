@@ -43,6 +43,10 @@ lighter still: lower the **FPS limit** in Wallpaper Engine's settings (30 is ple
   early, the roads go dark and shine with the street lights and the red and blue of the light bars, and there are more
   crashes. In winter it snows harder instead; fog comes in the mornings.
 - **Town name** property: on the station, police, hospital and school signs and on the panel.
+- **Pedestrians** (still being built out): people walk from door to door — out of the houses and apartments to the
+  school and the shops in the morning, home in the evening, round the park's gazebo in between; they cross on the green
+  or when the street is clear, keep out of each other's way, and wait at the corners side by side; joggers run the
+  sidewalks. Fewer at night, in the rain and in winter.
 
 ## Units
 
@@ -106,6 +110,8 @@ position, **Calls when it is quiet** (how often calls come in without music).
 - **Crashes**: two wrecks near the crossing, steam from a radiator, cones; **car fires** burn until the engine's water
   puts them out and the car is left charred.
 - **Crews** stand by their units: firefighters, EMTs, officers.
+- **Onlookers**: the sidewalk in front of a burning house (and a crash's corner) is closed to people walking by — they turn
+  back or cross over — and a few neighbours and passers-by stop to watch from across the street, some holding up a phone.
 - **Transports**: medics take patients to the hospital's ER (in under the canopy), wait there a while and come home.
 
 | A house fire at dusk | A crash at a crossing |

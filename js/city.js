@@ -91,7 +91,7 @@ const drive = (x0, z0, x1, z1) => CITY.drives.push([Math.min(x0, x1), Math.min(z
 const solid = (x0, z0, x1, z1) => CITY.solids.push([Math.min(x0, x1), Math.min(z0, z1), Math.max(x0, x1), Math.max(z0, z1)]);   // a building's footprint
 /* a door the pedestrians use: pts from 0.6 m inside the wall out to the sidewalk (its building side, 0.5 m in from the block's edge) by hand,
    round the lots' cars and clear of the units' drives; w: how many people it has */
-const pedDoor = (kind, pts, w) => CITY.doors.push({ kind, pts, w: w || 1 });
+const pedDoor = (kind, pts, w) => { const d = { kind, pts, w: w || 1 }; CITY.doors.push(d); return d; };
 const footpath = (g, x0, z0, x1, z1) => { pave(g, x0, z0, x1, z1, 0xa8a294, 0.023); keepOut(x0, z0, x1, z1); };
 /* a text sign on a canvas texture (redrawn when the town is renamed) */
 function makeSign(p, text, w, h, bg, fg, x, y, z, rotY, town) {
@@ -474,7 +474,7 @@ function buildHouse(g, lot) {
   keepOut(gwx - 3, lot.front - lot.face * (yard + 0.5), gwx + 3, lot.front); drive(gwx - 2.6, lot.front - lot.face * yard, gwx + 2.6, lot.front);
   const f = lot.face, L = (lx, lz) => [xc + f * lx, zc + f * lz];
   solid(xc - w / 2, zc - d / 2, xc + w / 2, zc + d / 2); solid(gwx - 3.1, zc + f * (d / 2 - 7), gwx + 3.1, zc + f * d / 2);
-  pedDoor('home', [L(0.4, d / 2 - 0.6), L(0.4, d / 2 + 0.5), L(0.6, d / 2 + 1.6), L(0.6, d / 2 + yard), [xc + f * 0.6, lot.front + f * 0.5]]);   // the porch, the walk
+  pedDoor('home', [L(0.4, d / 2 - 0.6), L(0.4, d / 2 + 0.5), L(0.6, d / 2 + 1.6), L(0.6, d / 2 + yard), [xc + f * 0.6, lot.front + f * 0.5]]).house = lot;   // the porch, the walk
   Object.assign(lot, { x: xc, z: zc, w, d, h, stories: st, rot, garageX: gwx, door: { x: xc + f * 0.4, z: zc + f * d / 2 } });
 }
 

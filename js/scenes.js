@@ -14,14 +14,14 @@ const SCENES = {
   list: [],
   open(c) {
     const k = c.type.kind, S = k === 'structure' && c.site.house ? new FireScene(c) : k === 'vehicle' ? new CarFireScene(c) : k === 'mva' ? new CrashScene(c) : k === 'pursuit' ? new PursuitScene(c) : null;
-    if (S) { c.scene = S; this.list.push(S); }
+    if (S) { c.scene = S; this.list.push(S); PEDS.sceneOpen(S); }
   },
   update(dt) {
     for (const s of this.list) s.update(dt);
-    for (let i = this.list.length - 1; i >= 0; i--) if (this.list[i].done) this.list.splice(i, 1);
+    for (let i = this.list.length - 1; i >= 0; i--) if (this.list[i].done) { PEDS.release(this.list[i]); this.list.splice(i, 1); }   // (the sidewalks open again, the onlookers go)
     CREW.update(dt);
   },
-  reset() { for (const s of this.list) s.close(true); this.list.length = 0; CREW.clear(); }
+  reset() { for (const s of this.list) { s.close(true); PEDS.release(s); } this.list.length = 0; CREW.clear(); }
 };
 /* the direction a site's units drive along its curb (sign along the street) and the curb's offset from the centre line */
 const siteSg = s => DIRV[s.ax === 'ew' ? (s.side > 0 ? 'E' : 'W') : (s.side > 0 ? 'N' : 'S')][s.ax === 'ew' ? 0 : 1];

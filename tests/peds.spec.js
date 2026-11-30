@@ -90,3 +90,72 @@ test('no pedestrians with CFG.peds 0', async ({ wp }) => {
   const r = await wp.run(() => { __t.sim(20); return { n: PEDS.n, count: PEDS.mesh.count, drawn: Array.from(PEDS.mesh.instanceMatrix.array.subarray(0, PEDS.mesh.count * 16)).some(v => v !== 0) }; });
   expect(r).toEqual({ n: 0, count: 21, drawn: false });
 });
+
+// A2: room on the sidewalks, the scenes shut off, onlookers
+test('room on the sidewalks: walkers keep apart (far fewer close pairs than without), those waiting at a corner stand apart', async ({ wp }) => {
+  test.setTimeout(4 * 60 * 1000);
+  await wp.boot({ query: '?hour=12&peds=150' });
+  const r = await wp.run(() => {
+    const count = (sec) => { let walk = 0, wait = 0;
+      for (let s = 0; s < sec; s++) { __t.sim(1);
+        const L = PEDS.list.slice(0, PEDS.n).filter(p => p.e && (p.st === 'walk' || p.st === 'wait'));
+        for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) if (Math.hypot(L[i].x - L[j].x, L[i].z - L[j].z) < 0.45) { if (L[i].st === 'walk' && L[j].st === 'walk') walk++; if (L[i].st === 'wait' && L[j].st === 'wait') wait++; } }
+      return { walk, wait }; };
+    __t.sim(60); const on = count(200);
+    PEDS.sep = () => {}; const off = count(200);
+    return { on, off };
+  });
+  expect(r.on.walk * 4, `${r.on.walk} close pairs walking with, ${r.off.walk} without`).toBeLessThan(r.off.walk);
+  expect(r.on.wait * 10, `${r.on.wait} close pairs waiting with, ${r.off.wait} without`).toBeLessThan(r.off.wait + 10);
+});
+
+test('a house fire shuts its sidewalk (nobody turns into it), onlookers watch it from 14 m and more, and all goes back when it is over', async ({ wp }) => {
+  test.setTimeout(4 * 60 * 1000);
+  await wp.boot({ query: '?hour=12&peds=150' });
+  const r = await wp.run(() => {
+    __t.sim(30); CFG.calls = 0;
+    let c = null; for (let i = 0; i < 20 && !(c && c.scene instanceof FireScene); i++) { if (c) DISPATCH.calls.length = 0; c = DISPATCH.newCall('structure'); }
+    const E = PEDS.scenes.find(E => E.S === c.scene), shut = E.shut.length;
+    let into = 0, near = 0, maxW = 0, facing = true; const prev = new Map();
+    for (let s = 0; s < 150 * 20; s++) {
+      __t.sim(0.05);
+      for (let i = 0; i < PEDS.n; i++) {
+        const p = PEDS.list[i], pe = prev.get(p);
+        if (p.e && pe && pe.e !== p.e && (pe.st === 'walk' || pe.st === 'wait') && p.e.closed && !p.watch) into++;   // (from a corner onto a shut edge)
+        prev.set(p, { e: p.e, st: p.st });
+        if (p.st === 'watch' && p.watch === E) { if (Math.hypot(p.x - E.ox, p.z - E.oz) < 13.9) near++; if (s % 20 === 0 && p.v < 0.05 && Math.abs(angleWrap(p.yaw - Math.atan2(E.cz - p.z, E.cx - p.x))) > 0.3 && p.t < 35) facing = false; }
+      }
+      maxW = Math.max(maxW, PEDS.list.slice(0, PEDS.n).filter(p => p.st === 'watch').length);
+    }
+    c.scene.close(); __t.sim(2);
+    const after = { scenes: PEDS.scenes.length, closed: PEDS.edges.filter(e => e.closed).length, watch: PEDS.list.slice(0, PEDS.n).filter(p => p.watch).length };
+    __t.sim(3); after.standing = PEDS.list.slice(0, PEDS.n).filter(p => p.st === 'watch').length;
+    return { shut, into, near, maxW, facing, after };
+  });
+  expect(r.shut).toBeGreaterThan(0);
+  expect(r.into, 'turned into the shut sidewalk').toBe(0);
+  expect(r.near, 'onlookers closer than 14 m').toBe(0);
+  expect(r.maxW, 'onlookers').toBeGreaterThanOrEqual(2);
+  expect(r.maxW).toBeLessThanOrEqual(8);
+  expect(r.facing, 'onlookers face the fire').toBe(true);
+  expect(r.after).toEqual({ scenes: 0, closed: 0, watch: 0, standing: 0 });
+});
+
+test('a crash shuts its sidewalk and the crosswalks at its corner; a car fire shuts nothing; no more than 5 / 3 onlookers', async ({ wp }) => {
+  test.setTimeout(3 * 60 * 1000);
+  await wp.boot({ query: '?hour=12&peds=150' });
+  const r = await wp.run(() => {
+    __t.sim(30); CFG.calls = 0;
+    const m = DISPATCH.newCall('mva'), v = DISPATCH.newCall('vehicle'), Em = PEDS.scenes.find(E => E.S === m.scene), Ev = PEDS.scenes.find(E => E.S === v.scene);
+    const shut = { walk: Em.shut.filter(e => e.kind === 'walk').length, cross: Em.shut.filter(e => e.kind === 'cross').length, car: (Ev.shut || []).length };
+    let wm = 0, wv = 0;
+    for (let s = 0; s < 120; s++) { __t.sim(1); const L = PEDS.list.slice(0, PEDS.n); wm = Math.max(wm, L.filter(p => p.watch === Em).length); wv = Math.max(wv, L.filter(p => p.watch === Ev).length); }
+    return { shut, wm, wv };
+  });
+  expect(r.shut.walk).toBeGreaterThanOrEqual(1);
+  expect(r.shut.cross).toBeGreaterThanOrEqual(1);
+  expect(r.shut.car).toBe(0);
+  expect(r.wm).toBeLessThanOrEqual(5);
+  expect(r.wv).toBeLessThanOrEqual(3);
+  expect(r.wm + r.wv).toBeGreaterThan(0);
+});

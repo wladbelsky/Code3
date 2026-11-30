@@ -20,9 +20,17 @@
    kept per door), up its path and in through the wall ('in': hidden, 5–60 s, then out of another door). The goals by
    the hour (`PED_GOALS`: mornings to school and the shops, evenings home); the park is strolled round (`linger`), not
    gone into. The joggers (7 %) run the sidewalks as before, with no goal.
+   Room (A2, `sep` every 0.2 s, the figures bucketed by edge — an edge and its reverse together): one closing on someone
+   slower goes by on the side with room (or slows behind), people meeting step to their right, a runner coming up from
+   behind makes them step aside; at a crosswalk the waiting stand in rows of three (`qs` / `qo`).
+   Scenes (A2): `sceneOpen` (SCENES.open) shuts the sidewalk in front of a burning house, a crash's sidewalk and the
+   crosswalks at its corner (`close`: `e.closed`, no one picks them; the way tables penalise them; those walking
+   toward the scene turn back, those coming cross over); `gather` sends onlookers — passers-by within 60 m and
+   neighbours out of the nearest doors (fire 8, crash 5, car fire 3) — to places 14–30 m off on the open sidewalks
+   ('watch': facing the scene 40–120 s, some holding up a phone); `release` (the scene gone) opens it all again.
    How many: CFG.peds by day, fewer at night, in the rain and in winter; they come out of doors and go in (joggers: off
    the screen). The first PED_RES instance slots are kept for the pursuit's people (A5): zero matrices, not counted. */
-const PED_MAX = 160, PED_RES = 3, PED_XPEN = 6, PED_HUB = { x: 0, z: 100 }, PED_V = [1.15, 1.6], PED_RUN = 3.0, PED_PARTS = 7;
+const PED_MAX = 160, PED_RES = 3, PED_XPEN = 6, PED_SHUT = 400, PED_HUB = { x: 0, z: 100 }, PED_V = [1.15, 1.6], PED_RUN = 3.0, PED_PARTS = 7;
 const PED_SHIRT = [0xc8483c, 0x3c6cb4, 0xe0b040, 0x3a8a5a, 0xe8e4dc, 0x2c2e34, 0x8a4a9a, 0xe07a30, 0x5aa0b8, 0x9a3a4a, 0xd0d4dc, 0x586878];
 const PED_LEGS = [0x2a3040, 0x3a4a6a, 0x4a4238, 0x1e1e22, 0x6a6a70, 0x8a7a5a, 0x30405a];
 const PED_SKIN = [0xf0c8a0, 0xe0b088, 0xc89468, 0xa87850, 0x7a5236, 0x5a3c28];
@@ -30,6 +38,7 @@ const PED_HAIR = [0x1a1410, 0x3a2a1a, 0x6a4a2a, 0xb89858, 0x8a8a8a, 0xa03a1e, 0x
 function pedRng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 const _pv = new THREE.Vector3();
 const PED_DOORS = [];
+const PED_SLOTS = [[-0.75, -0.75], [0.1, -0.75], [-0.75, 0.1], [0.95, -0.75], [-0.75, 0.95], [0.1, 0.1], [0.95, 0.1], [0.1, 0.95], [0.95, 0.95]];   // (a corner's square: ×(qx, qz) off the corner; negative: the kerb)
 /* the goals' kinds by the hour: [from hour, weights]; school only while it starts, the plaza's shops 8–21 (the gas station's always) */
 const PED_GOALS = [[0, { home: 1, hosp: 0.12, shop: 0.04, park: 0.02 }], [6, { school: 0.45, shop: 0.25, office: 0.1, park: 0.1, hosp: 0.07, home: 0.1 }],
   [9, { shop: 0.4, park: 0.3, home: 0.25, hosp: 0.1, office: 0.08, school: 0.03 }], [15, { home: 0.5, shop: 0.3, park: 0.2, hosp: 0.06, office: 0.03 }],
@@ -39,7 +48,7 @@ const PED_FROM = [[0, { home: 0.5, hosp: 0.4, shop: 0.1 }], [6, { home: 1, hosp:
   [14.5, { school: 0.8, home: 0.3, shop: 0.3, hosp: 0.1 }], [16.5, { shop: 0.5, office: 0.2, hosp: 0.1, home: 0.3, school: 0.04 }], [22, { home: 0.5, hosp: 0.4, shop: 0.1 }]];
 
 const PEDS = {
-  mesh: null, list: [], n: 0, max: 0, nodes: [], edges: [], rnd: null, veh: [], manT: 0, doors: PED_DOORS, trips: 0,
+  mesh: null, list: [], n: 0, max: 0, nodes: [], edges: [], rnd: null, veh: [], manT: 0, doors: PED_DOORS, trips: 0, gen: 0, sepT: 0, bk: [], scenes: [],
   r(a, b) { return a + this.rnd() * (b - a); },
   pick(l) { return l[Math.floor(this.rnd() * l.length)]; },
   /* how many are about: by the hour, the weather and the season */
@@ -65,7 +74,8 @@ const PEDS = {
         for (let k = 0; k < PED_PARTS; k++) { mesh.setColorAt(i * PED_PARTS + k, c.setHex(cols[k])); A[(i * PED_PARTS + k) * 16 + 15] = 1; }
         const jog = this.rnd() < 0.07;
         this.list.push({ i, e: null, s: 0, o: 0, lat: this.r(0.25, 1.0), v0: jog ? this.r(2.6, 3.2) : this.r(...PED_V), jog, v: 0, x: 0, z: 0, yaw: 0, ph: this.r(0, TAU), amp: 0, h: this.r(0.9, 1.07),
-          st: 'walk', nx: null, t: 0, pat: 0, chk: 0, det: 0, blk: 0, near: [], nearT: this.r(0, 0.4), goal: null, from: null, door: null, tgt: -1, pts: null, pk: 0, pend: '', buf: [] });
+          st: 'walk', nx: null, t: 0, pat: 0, chk: 0, det: 0, blk: 0, near: [], nearT: this.r(0, 0.4), goal: null, from: null, door: null, tgt: -1, pts: null, pk: 0, pend: '', buf: [],
+          oOv: 0, ovT: 0, vCap: 9, capT: 0, qs: 0, qo: 0, al: 0, dir: 1, watch: null, spot: null, phone: false, nextDoor: null, nextGoal: null });
       }
       scene.add(mesh);
       this.n = this.wanted(); for (let i = 0; i < this.n; i++) this.spawn(this.list[i], true);
@@ -78,7 +88,7 @@ const PEDS = {
   graph() {
     const L = CITY_LAYOUT, ax = L.avenues.map(a => a.x).sort((a, b) => a - b), sz = L.streets.map(s => s.z).sort((a, b) => a - b), W = ROAD_W / 2 + WALK_W / 2;
     const id = (i, j, qx, qz) => (i * sz.length + j) * 4 + (qx > 0 ? 2 : 0) + (qz > 0 ? 1 : 0), N = this.nodes, Q = [-1, 1];
-    for (let i = 0; i < ax.length; i++) for (let j = 0; j < sz.length; j++) for (const qx of Q) for (const qz of Q) N[id(i, j, qx, qz)] = { k: id(i, j, qx, qz), x: ax[i] + qx * W, z: sz[j] + qz * W, out: [] };
+    for (let i = 0; i < ax.length; i++) for (let j = 0; j < sz.length; j++) for (const qx of Q) for (const qz of Q) N[id(i, j, qx, qz)] = { k: id(i, j, qx, qz), x: ax[i] + qx * W, z: sz[j] + qz * W, qx, qz, out: [], q: [] };
     const edge = (a, b, kind, ox, oz, o) => {
       const A = N[a], B = N[b], len = Math.hypot(B.x - A.x, B.z - A.z), dx = (B.x - A.x) / len, dz = (B.z - A.z) / len;
       const e = Object.assign({ a: A, b: B, kind, len, dx, dz, ox, oz, rs: -dz * ox + dx * oz, w: Math.exp(-Math.hypot(B.x, B.z) / 160) }, o); A.out.push(e); this.edges.push(e);
@@ -90,7 +100,9 @@ const PEDS = {
       if (ax[i + qx] != null) edge(n, id(i + qx, j, -qx, qz), 'walk', 0, qz);
       if (sz[j + qz] != null) edge(n, id(i, j + qz, qx, -qz), 'walk', qx, 0);
     }
-    for (const e of this.edges) e.rev = e.b.out.find(o => o.b === e.a);
+    for (const e of this.edges) { e.rev = e.b.out.find(o => o.b === e.a); e.closed = 0; }
+    let pid = 0; for (const e of this.edges) if (e.pid == null) { e.pid = e.rev.pid = pid++; e.fw = true; e.rev.fw = false; }   // (an edge and its reverse: one bucket)
+    for (let i = 0; i < pid; i++) this.bk.push([]);
     this.walks = this.edges.filter(e => e.kind === 'walk'); this.walkW = this.walks.reduce((s, e) => s + e.w, 0);
   },
   /* somewhere on a sidewalk (off the screen, unless `any`) */
@@ -125,25 +137,25 @@ const PEDS = {
   },
   /* the way left from every corner to the door D (lazily, once a door) */
   distTo(D) {
-    if (D.dist) return D.dist;
-    const N = this.nodes, d = D.dist = new Float32Array(N.length).fill(1e9), done = new Uint8Array(N.length);
-    d[D.e.a.k] = D.s; d[D.e.b.k] = D.e.len - D.s;
+    if (D.dist && D.gen === this.gen) return D.dist;
+    const N = this.nodes, d = D.dist = D.dist || new Float32Array(N.length), done = new Uint8Array(N.length), sh = D.e.closed ? PED_SHUT : 0; D.gen = this.gen; d.fill(1e9);
+    d[D.e.a.k] = D.s + sh; d[D.e.b.k] = D.e.len - D.s + sh;
     for (;;) {
       let k = -1; for (let i = 0; i < N.length; i++) if (!done[i] && d[i] < 1e9 && (k < 0 || d[i] < d[k])) k = i;
       if (k < 0) break; done[k] = 1;
-      for (const o of N[k].out) { const c = d[k] + o.len + (o.kind === 'cross' ? PED_XPEN : 0); if (c < d[o.b.k]) d[o.b.k] = c; }
+      for (const o of N[k].out) { const c = d[k] + o.len + (o.kind === 'cross' ? PED_XPEN : 0) + (o.closed ? PED_SHUT : 0); if (c < d[o.b.k]) d[o.b.k] = c; }
     }
     return d;
   },
   /* where on edge e (from s on) the door D's path leaves it, or -1 */
   ahead(D, e, s) { if (!D) return -1; const t = e === D.e ? D.s : e === D.e.rev ? e.len - D.s : -1; return t >= s - 0.01 ? t : -1; },
-  cost(D, e, s) { const t = this.ahead(D, e, s); return t >= 0 ? t - s : e.len - s + (e.kind === 'cross' ? PED_XPEN : 0) + this.distTo(D)[e.b.k]; },
+  cost(D, e, s) { const t = this.ahead(D, e, s); return t >= 0 ? t - s : e.len - s + (e.kind === 'cross' ? PED_XPEN : 0) + (e.closed ? PED_SHUT : 0) + this.distTo(D)[e.b.k]; },
   /* at a corner: the edge on toward the goal */
   toward(p, n) { let best = null, bc = 1e9; for (const o of n.out) { const c = this.cost(p.goal, o, 0); if (c < bc) { bc = c; best = o; } } return best; },
   /* a door of a kind by the hour's weights (PED_GOALS / PED_FROM), not `not`; from home rarely to another home */
   pickDoor(tab, not) {
     const d = getNow(), h = d.getHours() + d.getMinutes() / 60; let W = tab[0][1]; for (const r of tab) if (h >= r[0]) W = r[1];
-    const ok = D => D !== not && (!D.plaza || (h >= 8 && h < 21)) && !(not && not.park && D.park) && W[D.kind] > 0, kw = {};
+    const ok = D => D !== not && !D.e.closed && (!D.plaza || (h >= 8 && h < 21)) && !(not && not.park && D.park) && W[D.kind] > 0, kw = {};
     for (const D of PED_DOORS) if (ok(D)) kw[D.kind] = W[D.kind] * (not && not.kind === 'home' && D.kind === 'home' ? 0.3 : 1);   // (the kind by the hour)
     let sum = 0; for (const k in kw) sum += kw[k];
     if (sum <= 0) return this.pick(PED_DOORS.filter(D => D !== not));
@@ -160,8 +172,8 @@ const PEDS = {
     for (let i = 1; i <= n; i++) { const a = a0 + da * i / n, r = lerp(r0, r1, i / n); p.buf.push([PED_HUB.x + Math.cos(a) * r, PED_HUB.z + Math.sin(a) * r]); }
   },
   /* out of door D (standing at its first point) toward a goal by the hour */
-  leave(p, D) {
-    p.from = D; p.goal = this.pickDoor(PED_GOALS, D); p.door = D;
+  leave(p, D, goal) {
+    p.from = D; p.goal = goal || this.pickDoor(PED_GOALS, D); p.door = D;
     if (!D.park) { this.path(p, D.pts, 'edge'); p.pk = 1; return; }
     p.buf.length = 0; const a = Math.atan2(p.z - PED_HUB.z, p.x - PED_HUB.x);
     this.arc(p, a, D.a, Math.hypot(p.x - PED_HUB.x, p.z - PED_HUB.z), 5.5); for (const q of D.pts) p.buf.push(q);
@@ -170,6 +182,7 @@ const PEDS = {
   /* at the goal's place on the sidewalk: up its path (round the gazebo to a place to stand, in the park) */
   arrive(p) {
     const D = p.goal; p.door = D; p.goal = null; p.tgt = -1;
+    if (D.kind === 'watch') { p.door = null; p.spot = D; return this.path(p, D.pts, 'watch'); }
     if (!D.park) return this.path(p, D.rpts, 'in');
     p.buf.length = 0; for (const q of D.rpts) p.buf.push(q);
     this.arc(p, D.a, D.a + this.r(-2.4, 2.4), 5.5, this.r(5.5, 7.5)); this.path(p, p.buf, 'linger');
@@ -179,12 +192,13 @@ const PEDS = {
     if (p.pend !== 'edge') this.trips++;   // (a trip done: the tests count them)
     if (p.pend === 'in') { p.st = 'in'; p.t = this.r(5, 60); p.v = 0; return; }
     if (p.pend === 'linger') { p.st = 'linger'; p.t = this.r(15, 60); return; }
+    if (p.pend === 'watch') { p.st = 'watch'; p.t = this.r(40, 120); p.phone = this.rnd() < 0.4; return; }
     const D = p.from, e = this.cost(p.goal, D.e, D.s) <= this.cost(p.goal, D.e.rev, D.e.len - D.s) ? D.e : D.e.rev;   // (the shorter way round)
     p.door = null; this.enter(p, e);
   },
   /* the next edge at the corner the edge e ends at */
   next(p, e, any) {
-    let l = e.b.out.filter(o => any || o !== e.rev); if (!l.length) l = e.b.out;
+    let l = e.b.out.filter(o => (any || o !== e.rev) && !o.closed); if (!l.length) l = e.b.out.filter(o => !o.closed); if (!l.length) l = e.b.out;
     let sum = 0; for (const o of l) sum += o.w * (o.dx === e.dx && o.dz === e.dz ? 1.4 : 1);
     let k = this.rnd() * sum; for (const o of l) if ((k -= o.w * (o.dx === e.dx && o.dz === e.dz ? 1.4 : 1)) <= 0) return o;
     return l[l.length - 1];
@@ -234,13 +248,13 @@ const PEDS = {
     return r;
   },
   tick(p, dt) {
-    if (p.st === 'in') { if ((p.t -= dt) <= 0) { const D = this.pickDoor(PED_FROM, p.door); p.x = D.pts[0][0]; p.z = D.pts[0][1]; p.yaw = Math.atan2(D.pts[1][1] - p.z, D.pts[1][0] - p.x); this.leave(p, D); } return; }
+    if (p.st === 'in') { if ((p.t -= dt) <= 0) { const D = p.nextDoor || this.pickDoor(PED_FROM, p.door), G = p.nextGoal; p.nextDoor = p.nextGoal = null; p.x = D.pts[0][0]; p.z = D.pts[0][1]; p.yaw = Math.atan2(D.pts[1][1] - p.z, D.pts[1][0] - p.x); this.leave(p, D, G); } return; }
     if ((p.nearT -= dt) <= 0) {   // the vehicles near it: looked up now and then
       p.nearT = 0.4; p.near.length = 0;
       for (const o of this.veh) { const R = 45 + 2.2 * Math.abs(o.v); if (Math.abs(o.pos.x - p.x) < R && Math.abs(o.pos.z - p.z) < R) p.near.push(o); }
     }
     let yt = p.yaw;
-    if (p.st === 'path' || p.st === 'linger') yt = this.walkPath(p, dt);
+    if (p.st === 'path' || p.st === 'linger' || p.st === 'watch') yt = this.walkPath(p, dt);
     else yt = this.walkEdge(p, dt);
     p.yaw += angleWrap(yt - p.yaw) * Math.min(1, 9 * dt);
     const run = p.v > 2.2; p.ph += p.v * dt * TAU / ((run ? 2.3 : 1.45) * p.h);
@@ -252,6 +266,11 @@ const PEDS = {
       p.v = Math.max(0, p.v - 3 * dt);
       if ((p.t -= dt) <= 0) this.leave(p, this.rnd() < 0.3 && p.door ? p.door : this.pick(PED_DOORS.filter(D => D.park && D !== p.door)));
       return Math.atan2(PED_HUB.z - p.z, PED_HUB.x - p.x) + Math.PI;   // (looking out from the gazebo)
+    }
+    if (p.st === 'watch') {
+      p.v = Math.max(0, p.v - 3 * dt);
+      if ((p.t -= dt) <= 0 || !p.watch) this.unwatch(p);
+      return p.watch ? Math.atan2(p.watch.cz - p.z, p.watch.cx - p.x) : p.yaw;
     }
     const q = p.pts[p.pk], dx = q[0] - p.x, dz = q[1] - p.z, d = Math.hypot(dx, dz);
     if (d < 0.02) { if (++p.pk >= p.pts.length) this.pathEnd(p); return p.yaw; }
@@ -266,8 +285,11 @@ const PEDS = {
   },
   walkEdge(p, dt) {
     let e = p.e, vt = 0, yt = Math.atan2(e.dz, e.dx), oT = p.lat * e.rs;
+    if ((p.ovT -= dt) > 0) oT = p.oOv;   // (making room: sep)
     if (p.st === 'wait') {
-      p.t += dt; yt = Math.atan2(p.nx.dz, p.nx.dx);
+      p.t += dt; yt = Math.atan2(p.nx.dz, p.nx.dx); oT = p.qo;
+      if (p.nx.closed) { const nx = p.goal ? this.toward(p, e.b) : this.next(p, e); if (nx.kind === 'cross') p.nx = nx; else { this.enter(p, nx); return yt; } }   // (shut: another way)
+      const ds = p.qs - p.s; if (Math.abs(ds) > 0.05) { p.s += clamp(ds, -0.9 * dt, 0.9 * dt); vt = 0.9; }   // (to its place in the rows)
       if ((p.chk -= dt) <= 0) {
         p.chk = 0.35 + 0.05 * (p.i % 4);
         if (this.canCross(p, p.nx)) this.enter(p, p.nx);
@@ -277,6 +299,7 @@ const PEDS = {
     else {
       const cross = e.kind === 'cross';
       vt = p.v0 * (1 + 0.2 * WEATHER.rain);
+      if ((p.capT -= dt) > 0) vt = Math.min(vt, p.vCap);   // (someone slower close ahead)
       if (cross && e.sig && CITY.signal(e.go) === 'r') vt = Math.max(vt, PED_RUN);   // (the light turned on it)
       const b = p.near.length ? this.zone(p, p.x + e.dx * 0.9, p.z + e.dz * 0.9) : 0;
       if (b === 1) vt = this.zone(p, p.x, p.z) === 1 ? Math.max(vt, PED_RUN) : 0;   // (in the path itself: out of it)
@@ -291,14 +314,14 @@ const PEDS = {
       }
     }
     p.v += clamp(vt - p.v, -7 * dt, 3 * dt);
-    const o0 = p.o; p.o += clamp(oT - p.o, -0.9 * dt, 0.9 * dt);
+    const o0 = p.o, ov = p.ovT > 0 ? 1.4 : 0.9; p.o += clamp(oT - p.o, -ov * dt, ov * dt);
     if (p.st !== 'wait') p.s += p.v * dt;
     p.x = e.a.x + e.dx * p.s + e.ox * p.o; p.z = e.a.z + e.dz * p.s + e.oz * p.o;
     const dl = (p.o - o0) / dt; if (p.v > 0.3) yt = Math.atan2(e.dz * p.v + e.oz * dl, e.dx * p.v + e.ox * dl);
     if (p.st === 'walk' && p.tgt >= 0 && p.s >= p.tgt) { this.arrive(p); return yt; }   // (at the goal's path)
     if (p.st === 'walk' && p.s >= e.len) {   // at the corner
       const nx = p.goal ? this.toward(p, e.b) : this.next(p, e);
-      if (nx.kind === 'cross' && !this.canCross(p, nx)) { p.st = 'wait'; p.nx = nx; p.t = 0; p.chk = 0.4; p.pat = nx.sig ? 75 : this.r(12, 25); }
+      if (nx.kind === 'cross' && !this.canCross(p, nx)) { p.st = 'wait'; p.nx = nx; p.t = 0; p.chk = 0.4; p.pat = nx.sig ? 75 : this.r(12, 25); p.qs = Math.min(p.s, e.len); p.qo = p.o; }
       else { this.enter(p, nx); if (nx.kind === 'walk' && !p.jog && this.rnd() < 0.05) { p.st = 'pause'; p.t = this.r(3, 9); } }
     }
     return yt;
@@ -321,7 +344,7 @@ const PEDS = {
     this.box(k, p, c, s, 0, 0.84, -0.115, sw, 0.42, 0.21, 0.84, 0.2); k += 16;
     this.box(k, p, c, s, 0, 0.84, 0.115, -sw, 0.42, 0.21, 0.84, 0.2); k += 16;
     this.box(k, p, c, s, 0, 0.84, 0, lean, -0.31, 0.27, 0.62, 0.48); k += 16;
-    this.box(k, p, c, s, sh, 1.43, -0.315, -sw * 0.8, 0.28, 0.15, 0.6, 0.14); k += 16;
+    this.box(k, p, c, s, sh, 1.43, -0.315, p.phone && p.st === 'watch' ? 2.4 : -sw * 0.8, 0.28, 0.15, 0.6, 0.14); k += 16;   // (a phone held up: the arm forward and up)
     this.box(k, p, c, s, sh, 1.43, 0.315, sw * 0.8, 0.28, 0.15, 0.6, 0.14); k += 16;
     this.box(k, p, c, s, 0, 0.84, 0, lean, -0.765, 0.25, 0.25, 0.25); k += 16;
     this.box(k, p, c, s, -0.02, 0.84, 0, lean, -0.85, 0.28, 0.12, 0.28);
@@ -336,8 +359,118 @@ const PEDS = {
       else if (this.n > want) { const p = this.list[this.n - 1]; if (p.st === 'in' || !VIEW.onScreen(_pv.set(p.x, 1, p.z), 0.12)) this.n--; }   // (gone in, or off the screen)
       this.mesh.count = (PED_RES + this.n) * PED_PARTS;
     }
+    if ((this.sepT -= dt) <= 0) { this.sepT = 0.2; this.sep(); }
+    for (const S of this.scenes) if (!S.gathered && (S.gatherT -= dt) <= 0) this.gather(S);
     for (let i = 0; i < this.n; i++) { const p = this.list[i]; this.tick(p, dt); this.pose(p); }
     if (this.n) this.mesh.instanceMatrix.needsUpdate = true;
+  },
+  /* ---- room on the sidewalks ---- */
+  sep() {
+    const B = this.bk; for (const b of B) b.length = 0;
+    for (const n of this.nodes) n.q.length = 0;
+    for (let i = 0; i < this.n; i++) {
+      const p = this.list[i], e = p.e; if (!e || (p.st !== 'walk' && p.st !== 'pause' && p.st !== 'wait')) continue;
+      p.al = e.fw ? p.s : e.len - p.s; p.dir = e.fw ? 1 : -1; B[e.pid].push(p);
+      if (p.st === 'wait') e.b.q.push(p);
+    }
+    for (const b of B) if (b.length > 1) for (const p of b) {
+      if (p.st !== 'walk') continue;
+      for (const q of b) {
+        if (q === p) continue;
+        const d0 = (q.al - p.al) * p.dir, d = d0 || (q.i < p.i ? 0.01 : -0.01), lat = q.o - p.o;   // (side by side: the later slot is behind)
+        if (q.dir === p.dir) {
+          if (Math.abs(d) < 0.6 && Math.abs(lat) < 0.7) {   // side by side, too close: apart (away from it), the one behind drops back
+            p.oOv = this.aside(p, q, 0.75); p.ovT = 1;
+            if (d > 0) { p.vCap = Math.max(0, q.v - 0.25); p.capT = 0.4; }
+          } else if (d > 0 && d < 2.2 && Math.abs(lat) < 0.7 && (q.st !== 'walk' || q.v < p.v - 0.1 || d < 1.1)) {   // someone slower (or right) ahead: by on the side with room, or behind it
+            p.oOv = this.aside(p, q, 0.8); p.ovT = 1.2;
+            if (d < 1.1 && Math.abs(lat) < 0.45) { p.vCap = q.st === 'walk' ? Math.max(0, q.v - 0.1) : 0; p.capT = 0.3; }
+          } else if (d < 0 && d > -7 && q.v > 2.2 && p.v < 2 && Math.abs(lat) < 0.8) { p.oOv = this.aside(p, q, 0.9); p.ovT = 1.5; }   // a runner behind: aside
+        } else if (d > 0 && d < 4.5 && Math.abs(lat) < 0.75) { p.oOv = clamp(q.o + p.e.rs * 0.8, -1.3, 1.3); p.ovT = 1.2; }   // meeting: to its right
+      }
+    }
+    for (const n of this.nodes) if (n.q.length) {   // waiting at a corner: a place each in its square (the kerb side first), the longest waiting first; more: in rows of three back up their sidewalk
+      const l = n.q; l.sort((a, b) => b.t - a.t);
+      for (let k = 0; k < l.length; k++) {
+        const p = l[k], e = p.e;
+        if (k < PED_SLOTS.length) { const x = n.x + n.qx * PED_SLOTS[k][0] - e.a.x, z = n.z + n.qz * PED_SLOTS[k][1] - e.a.z; p.qs = x * e.dx + z * e.dz; p.qo = x * e.ox + z * e.oz; }
+        else { const j = k - PED_SLOTS.length; p.qs = e.len - 1.7 - Math.floor(j / 3) * 0.8; p.qo = [0.3, 1.1, -0.5][j % 3]; }
+      }
+    }
+  },
+  /* a lateral place `by` off q's line, on p's side of it (the other side if the sidewalk's edge is too near) */
+  aside(p, q, by) {
+    const sg = p.o > q.o || (p.o === q.o && p.i > q.i) ? 1 : -1, t = q.o + sg * by;
+    return Math.abs(t) <= 1.3 ? t : Math.abs(q.o - sg * by) <= 1.3 ? q.o - sg * by : clamp(t, -1.3, 1.3);
+  },
+  /* ---- scenes: shut sidewalks, onlookers ---- */
+  segD(e, x, z) { const t = clamp((x - e.a.x) * e.dx + (z - e.a.z) * e.dz, 0, e.len); return Math.hypot(e.a.x + e.dx * t - x, e.a.z + e.dz * t - z); },
+  sceneOpen(S) {
+    let E = null;
+    if (S instanceof FireScene) {
+      const D = PED_DOORS.find(D => D.house === S.h), q = D ? D.pts[D.pts.length - 1] : [S.h.x, S.h.z];
+      E = { S, cx: S.h.x, cz: S.h.z, ox: q[0], oz: q[1], cap: 8, gatherT: this.r(8, 20), house: S.h };   // (faces the house; 14 m off its sidewalk)
+      if (D) this.close(E, q[0], q[1], 3, false);
+    } else if (S instanceof CrashScene) {
+      const w = S.cars.length ? S.cars[0].g.position : S.steam; E = { S, cx: w.x, cz: w.z, cap: 5, gatherT: this.r(4, 12) };
+      this.close(E, w.x, w.z, 7, true);
+    } else if (S instanceof CarFireScene) E = { S, cx: S.pos.x, cz: S.pos.z, cap: 3, gatherT: this.r(5, 15) };
+    if (!E) return;
+    E.watchers = []; E.gathered = false; this.scenes.push(E);
+  },
+  /* shut the sidewalks (and with `cross` the crosswalks) within r of x, z for the scene E */
+  close(E, x, z, r, cross) {
+    const shut = E.shut || (E.shut = []);
+    for (const e of this.edges) if (e.fw && (e.kind === 'walk' || cross) && this.segD(e, x, z) < r) { e.closed++; e.rev.closed++; shut.push(e); }
+    this.gen++;
+    for (let i = 0; i < this.n; i++) {
+      const p = this.list[i];
+      if (p.goal && p.goal.e && p.goal.e.closed && p.goal.kind !== 'watch') { p.goal = this.pickDoor(PED_GOALS, null); if (p.e) p.tgt = this.ahead(p.goal, p.e, p.s); }   // (its goal shut: elsewhere)
+      const e = p.e; if (!e || p.st !== 'walk' || !e.closed || !shut.includes(e.fw ? e : e.rev)) continue;
+      const sP = clamp((x - e.a.x) * e.dx + (z - e.a.z) * e.dz, 0, e.len);
+      if (p.s < sP - 2 && !(p.tgt >= 0 && p.tgt < sP - 3)) { p.e = e.rev; p.s = e.len - p.s; p.tgt = this.ahead(p.goal, p.e, p.s); }   // (walking toward it: back)
+    }
+  },
+  /* onlookers: passers-by within 60 m, then neighbours out of the nearest doors, to places 14–30 m off on the open sidewalks */
+  gather(E) {
+    E.gathered = true; const spots = [];
+    for (const e of this.walks) {
+      if (!e.fw || e.closed || this.segD(e, E.ox ?? E.cx, E.oz ?? E.cz) > 32) continue;
+      for (let s = 1; s < e.len - 1; s += 1.3) for (const o of [0.9, 0.05]) {
+        const x = e.a.x + e.dx * s + e.ox * o, z = e.a.z + e.dz * s + e.oz * o, d = Math.hypot(x - (E.ox ?? E.cx), z - (E.oz ?? E.cz));
+        if (d >= 14 && d <= 30) spots.push({ kind: 'watch', e, s, pts: [[x, z]], d: d + (this.hidden(x, z) ? 25 : 0), dist: null, gen: -1, w: 0 });
+      }
+    }
+    spots.sort((a, b) => a.d - b.d);
+    const by = [];
+    for (let i = 0; i < this.n; i++) { const p = this.list[i]; if (!p.jog && !p.watch && p.e && (p.st === 'walk' || p.st === 'pause' || p.st === 'wait')) { const d = Math.hypot(p.x - E.cx, p.z - E.cz); if (d < 60) by.push([d, p]); } }
+    by.sort((a, b) => a[0] - b[0]);
+    let k = 0; const nb = Math.ceil(E.cap / 2);
+    for (const [, p] of by) { if (k >= Math.min(E.cap - 1, spots.length)) break; const G = spots[k++]; p.watch = E; p.goal = G; p.tgt = p.st === 'wait' ? -1 : this.ahead(G, p.e, p.s); E.watchers.push(p); }
+    const doors = PED_DOORS.filter(D => !D.park && D.house !== E.house && Math.hypot(D.pts[0][0] - E.cx, D.pts[0][1] - E.cz) < 90).sort((a, b) => Math.hypot(a.pts[0][0] - E.cx, a.pts[0][1] - E.cz) - Math.hypot(b.pts[0][0] - E.cx, b.pts[0][1] - E.cz));
+    for (let i = 0, j = 0; i < this.n && j < nb && k < Math.min(E.cap, spots.length) && doors.length; i++) {   // (neighbours: from the nearest doors)
+      const p = this.list[i]; if (p.st !== 'in' || p.jog || p.nextDoor || p.watch) continue;
+      p.nextDoor = doors[j % doors.length]; p.nextGoal = spots[k++]; p.t = this.r(3, 15) + j * 2; p.watch = E; E.watchers.push(p); j++;
+    }
+  },
+  /* a building between the point and the camera (south-west: the near side of the next block's buildings) */
+  hidden(x, z) { for (let k = 2; k <= 12; k += 2) { const px = x - k * 0.7071, pz = z + k * 0.7071; if (CITY.solids.some(r => px > r[0] && px < r[2] && pz > r[1] && pz < r[3])) return true; } return false; },
+  /* the end of looking: back onto the sidewalk, on to somewhere by the hour */
+  unwatch(p) {
+    const G = p.spot; p.watch = null; p.spot = null; p.phone = false;
+    p.from = G; p.goal = this.pickDoor(PED_GOALS, null); p.pend = 'edge'; this.pathEnd(p);
+  },
+  /* the scene gone: the sidewalks open, everyone looking goes on */
+  release(S) {
+    const i = this.scenes.findIndex(E => E.S === S); if (i < 0) return;
+    const E = this.scenes[i]; this.scenes.splice(i, 1);
+    if (E.shut) { for (const e of E.shut) { e.closed--; e.rev.closed--; } this.gen++; }
+    for (const p of E.watchers) {
+      if (p.watch !== E) continue;
+      p.watch = null;
+      if (p.st === 'in') { p.nextDoor = p.nextGoal = null; continue; }
+      if (p.goal && p.goal.kind === 'watch') { p.goal = this.pickDoor(PED_GOALS, null); if (p.e) p.tgt = this.ahead(p.goal, p.e, p.s); }   // (on its way there: elsewhere; there or nearly: it goes on once it stands)
+    }
   },
   /* (for the tests and the measurements) the figures inside a vehicle's outline right now: [figure, vehicle] */
   overlaps() {
