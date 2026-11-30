@@ -26,6 +26,7 @@ const L_ = CITY_LAYOUT;
 const CITY = {
   group: null, winMat: null, poolMat: null, bayLight: null,
   houses: [], bays: [], stalls: [], signals: [], signs: [], keep: [], zones: [], paved: [], drives: [],
+  doors: [], solids: [],   // (the pedestrians: doors { kind, pts: inside the wall → the sidewalk, w }; building footprints [x0, z0, x1, z1])
   sigT: 0,
   /* 0 = no tree here, 1 = open country (forests in clumps); in between: yards, the park */
   vegAt(x, z) {
@@ -87,6 +88,11 @@ function gableRoof(p, w, d, h, mat, y) {
 const keepOut = (x0, z0, x1, z1) => CITY.keep.push([Math.min(x0, x1), Math.min(z0, z1), Math.max(x0, x1), Math.max(z0, z1)]);
 const paved = (x0, z0, x1, z1) => { keepOut(x0, z0, x1, z1); CITY.paved.push(CITY.keep[CITY.keep.length - 1]); };
 const drive = (x0, z0, x1, z1) => CITY.drives.push([Math.min(x0, x1), Math.min(z0, z1), Math.max(x0, x1), Math.max(z0, z1)]);   // where a driveway meets the street
+const solid = (x0, z0, x1, z1) => CITY.solids.push([Math.min(x0, x1), Math.min(z0, z1), Math.max(x0, x1), Math.max(z0, z1)]);   // a building's footprint
+/* a door the pedestrians use: pts from 0.6 m inside the wall out to the sidewalk (its building side, 0.5 m in from the block's edge) by hand,
+   round the lots' cars and clear of the units' drives; w: how many people it has */
+const pedDoor = (kind, pts, w) => CITY.doors.push({ kind, pts, w: w || 1 });
+const footpath = (g, x0, z0, x1, z1) => { pave(g, x0, z0, x1, z1, 0xa8a294, 0.023); keepOut(x0, z0, x1, z1); };
 /* a text sign on a canvas texture (redrawn when the town is renamed) */
 function makeSign(p, text, w, h, bg, fg, x, y, z, rotY, town) {
   const c = document.createElement('canvas'); c.width = 512; c.height = Math.max(32, Math.round(512 * h / w));
@@ -252,7 +258,7 @@ function buildComplex(g, dyn) {
   // hose tower on the lawn west of the hall
   box(g, 3.6, 16, 3.6, BRICK, F.x0 - 1.9, 8, 12); box(g, 4.1, 0.6, 4.1, TRIM, F.x0 - 1.9, 16.3, 12);
   for (const y of [5, 9, 13]) box(g, 0.1, 1.2, 0.8, CITY.winMat, F.x0 - 3.73, y, 12);
-  keepOut(F.x0 - 4, F.zBack - 1, F.x1 + 1, F.zFront);
+  keepOut(F.x0 - 4, F.zBack - 1, F.x1 + 1, F.zFront); solid(F.x0, F.zBack, F.x1, F.zFront); solid(F.x0 - 3.7, 10.2, F.x0 - 0.1, 13.8);
   // the yard behind (the way in, from Main St up the lane), the lane between the station and the police
   pave(g, F.x0, F.rear, 4, F.zBack, CONCRETE, 0.026);
   pave(g, -3, F.zBack, 4, F.apron, LOT, 0.026); paved(-3, F.rear, 4, F.apron); drive(-3, F.zBack, 4, F.apron);
@@ -274,7 +280,8 @@ function buildComplex(g, dyn) {
   for (const x of [21.4, 26.6]) cyl(g, 0.12, 0.12, 2.9, 6, TRIM, x, 1.45, P.z1 + 2.8);
   pave(g, 22, P.z1, 26, 42.5, CONCRETE, 0.026); drive(22, P.z1, 26, 42.5);
   makeSign(g, n => `${n} POLICE`, 12, 0.9, '#20365a', '#f0f0f0', 24, 6.9, P.z1 + 0.05, 0, true);
-  keepOut(P.x0 - 1, P.z0 - 1, P.x1 + 1, P.z1 + 4);
+  keepOut(P.x0 - 1, P.z0 - 1, P.x1 + 1, P.z1 + 4); solid(P.x0, P.z0, P.x1, P.z1);
+  pedDoor('office', [[24, P.z1 - 0.6], [24, P.z1 + 1], [24, 43]], 2);   // (between the canopy's posts, down its walk)
   cyl(g, 0.07, 0.09, 10, 6, 0xcfd2d6, 14, 5, 38); box(g, 1.7, 0.95, 0.03, 0x24406a, 14.9, 9.4, 38);
   // the lot behind it: two rows of stalls, the gate onto 2nd Ave
   const LT = L_.lot;
@@ -325,7 +332,12 @@ function buildHospital(g) {
   for (const x of [73, 89]) for (const z of [E.z1 + 7.6]) cyl(g, 0.16, 0.16, 4.4, 6, TRIM, x, 2.2, z);
   makeSign(g, 'EMERGENCY', 9, 0.9, '#b01818', '#ffffff', 81, 5.25, E.z1 + 8.02, 0, false);
   pave(g, 64, E.z1, 100, 42.5, CONCRETE, 0.026); drive(64, E.z1, 100, 42.5); paved(62, Hs.z0 - 2, Hs.x1 + 2, 42.5);
-  keepOut(E.x0 - 1, E.z0 - 1, E.x1 + 1, E.z1 + 9);
+  keepOut(E.x0 - 1, E.z0 - 1, E.x1 + 1, E.z1 + 9); solid(Hs.x0, Hs.z0, Hs.x1, Hs.z1); solid(E.x0, E.z0, E.x1, E.z1);
+  // the way in on foot: the main door on the west face (a walk to 2nd Ave), the ER's door along its front and down the west edge of the drive
+  box(g, 0.12, 2.6, 2.4, 0x3a4a58, Hs.x0 - 0.06, 1.3, -10); box(g, 1.6, 0.25, 3.4, TRIM, Hs.x0 - 0.8, 2.9, -10);
+  footpath(g, 57.5, -11, Hs.x0, -9); footpath(g, 62, E.z1, 64, 42.5);
+  pedDoor('hosp', [[Hs.x0 + 0.6, -10], [Hs.x0 - 1, -10], [57, -10]], 2);
+  pedDoor('hosp', [[79.5, E.z1 - 0.6], [79.5, E.z1 + 0.9], [63, E.z1 + 0.9], [63, 43]], 1.5);
   // visitor lot east of the ER drive
   pave(g, 104, 23, 141, 41, LOT, 0.025); paved(104, 23, 141, 41);
   for (const z of [27.5, 36.5]) for (let x = 106.5; x < 140; x += 3) if (Math.random() < 0.7) parkCar(g, x, z, z < 30 ? Math.PI / 2 : -Math.PI / 2);
@@ -339,7 +351,8 @@ function buildCommerce(g) {
   for (const x of [-85, -67]) for (const z of [20, 30]) cyl(g, 0.22, 0.22, 4.4, 6, 0xe8e6e0, x, 2.2, z);
   for (const x of [-81, -76, -71]) { box(g, 1.2, 0.3, 6, CONCRETE, x, 0.15, 25); for (const z of [23, 27]) box(g, 0.5, 1.6, 0.8, 0xd8d4c8, x, 1.1, z); }
   box(g, 12, 4.5, 11, 0xd8d0c0, -91, 2.25, 15); box(g, 12.4, 0.4, 11.4, ROOF_MAT, -91, 4.7, 15);
-  box(g, 0.1, 2.2, 8, CITY.winMat, -84.97, 1.6, 15);
+  box(g, 0.1, 2.2, 8, CITY.winMat, -84.97, 1.6, 15); solid(-97, 9.5, -85, 20.5);
+  pedDoor('shop', [[-85.6, 15], [-84, 15], [-84, 43]], 0.8);   // (between the canopy's posts and the car at the pumps)
   cyl(g, 0.15, 0.15, 7, 6, 0x5a5c60, -60.5, 3.5, 38.5); makeSign(g, 'GAS · DIESEL', 4, 1.2, '#c02020', '#ffffff', -60.5, 6.6, 38.5, -Math.PI / 4, false);
   parkCar(g, -81, 21.5, 0); parkCar(g, -71, 28.5, Math.PI); parkCar(g, -89, 8.5, 0);
   // strip mall: shops facing south over their lot
@@ -349,7 +362,10 @@ function buildCommerce(g) {
     const x = -136 + i * 8;
     box(g, 6.6, 2.4, 0.1, CITY.winMat, x, 1.6, -23.97);
     box(g, 7.4, 0.15, 1.6, awn[i], x, 3.25, -23.2).rotation.x = -0.25;
+    box(g, 1.4, 2.4, 0.12, 0x2a3440, x + 2.2, 1.2, -23.92);   // the shop's door
+    pedDoor('shop', [[x + 2.2, -24.6], [x + 2.2, -22.5], [-142, -22.5], [-143, -22.5]]);   // along the front, short of the lot's first row
   }
+  solid(-140, -40, -100, -24); footpath(g, -142.5, -23.5, -141, -21.5);
   makeSign(g, 'MAPLE PLAZA', 14, 1.2, '#3a2a1a', '#f2d890', -120, 4.6, -23.9, 0, false);
   pave(g, -141, -24, -99, 4, LOT, 0.025); paved(-141, -41, -99, 4);
   for (const z of [-17, -5]) for (let x = -138; x < -101; x += 3) if (Math.random() < 0.45) parkCar(g, x, z, z < -10 ? Math.PI / 2 : -Math.PI / 2);
@@ -363,7 +379,12 @@ function buildSchool(g) {
   for (const y of [1.9, 5.2]) for (let x = -37; x < 10; x += 3.2) box(g, 2, 1.3, 0.1, CITY.winMat, x, y, -120.97);
   for (let z = -119; z < -96; z += 3.2) box(g, 0.1, 1.3, 2, CITY.winMat, -39.03, 1.9, z);
   makeSign(g, n => `${n} HIGH SCHOOL`, 20, 1.2, '#f2eee4', '#6a1a12', -2, 6.0, -120.9, 0, true);
-  keepOut(-41, -142, 12, -94);
+  keepOut(-41, -142, 12, -94); solid(-39, -141, 11, -121); solid(-39, -121, -25, -95);
+  // on foot: the front door (between the wing and the lot, a path down the field's west side to Oak St), a side door onto 1st Ave
+  box(g, 1.8, 2.4, 0.12, 0x3a2a22, -23.5, 1.2, -120.94); box(g, 0.12, 2.3, 1.1, 0x3a2a22, -39.06, 1.15, -101.4);
+  footpath(g, -24.5, -121, -22.5, -57.5); footpath(g, -42.5, -102.2, -39, -100.6);
+  pedDoor('school', [[-23.5, -121.6], [-23.5, -119.5], [-23.5, -57]], 3);
+  pedDoor('school', [[-38.4, -101.4], [-40, -101.4], [-43, -101.4]], 1.5);
   pave(g, -22, -118, 38, -102, LOT, 0.025); paved(-22, -118, 38, -102);
   for (let x = -18; x < 36; x += 3) if (Math.random() < 0.5) parkCar(g, x, -114.5, Math.PI / 2);
   box(g, 12, 3.2, 2.6, 0xf0b020, 20, 1.6, -106); // a parked school bus (body)
@@ -377,8 +398,11 @@ function buildSchool(g) {
     box(g, 34, 10, 14, 0xb8a888, x, 5, -122); box(g, 34.6, 0.5, 14.6, ROOF_MAT, x, 10.25, -122);
     for (let f = 0; f < 3; f++) for (let k = -15; k <= 15; k += 3.4) box(g, 1.4, 1.4, 0.1, CITY.winMat, x + k, 1.9 + f * 3.2, -114.97);
     for (let f = 0; f < 3; f++) for (const k of [-4, 0, 4]) box(g, 0.1, 1.4, 1.4, CITY.winMat, x - 17.03, 1.9 + f * 3.2, -122 + k);
-    keepOut(x - 18, -130, x + 18, -113);
+    keepOut(x - 18, -130, x + 18, -113); solid(x - 17, -129, x + 17, -115);
+    box(g, 1.4, 2.4, 0.12, 0x3a3026, x + 0.3, 1.2, -114.94);
+    pedDoor('home', [[x + 0.3, -115.6], [x + 0.3, -112], [57, -112]], 4);   // along the front, short of the lot, to 2nd Ave
   }
+  footpath(g, 57.5, -113, 137, -111);
   pave(g, 62, -108, 141, -70, LOT, 0.025); paved(62, -108, 141, -70);
   for (const z of [-102, -88, -76]) for (let x = 65; x < 139; x += 3) if (Math.random() < 0.5) parkCar(g, x, z, z === -88 ? -Math.PI / 2 : Math.PI / 2);
   CITY.zones.push([57.5, -142.5, 142.5, -57.5, 0.1]);
@@ -398,6 +422,8 @@ function buildPark(g) {
   cyl(gz, 4, 4, 0.4, 8, 0xd8d0c0, 0, 0.2, 0); for (let i = 0; i < 8; i++) { const a = i / 8 * TAU; cyl(gz, 0.12, 0.12, 2.8, 5, 0xf0ece0, Math.cos(a) * 3.6, 1.8, Math.sin(a) * 3.6); }
   const r = cyl(gz, 0.2, 4.6, 1.6, 8, 0x6a4a3a, 0, 4, 0); r.material = HOUSE_ROOFS[0]; keepOut(-5, 95, 5, 105);
   CITY.zones.push([-42.5, 57.5, 42.5, 142.5, 0.45]);
+  // the park's 'doors': its paths from the four streets to the gazebo (people stroll round it a while)
+  for (const [ix, iz, ox, oz] of [[0, 94.5, 0, 57], [0, 105.5, 0, 143], [-5.5, 100, -43, 100], [5.5, 100, 43, 100]]) pedDoor('park', [[ix, iz], [ox, oz]], 1.5);
 }
 
 /* ---- houses: two rows per residential block, each facing its street, with an address ---- */
@@ -446,7 +472,10 @@ function buildHouse(g, lot) {
   const wx = xc, gwx = xc + (lot.face > 0 ? gx : -gx);
   keepOut(Math.min(wx - w / 2, gwx - 3.1) - 1.5, zc - d / 2 - 1.5, Math.max(wx + w / 2, gwx + 3.1) + 1.5, zc + d / 2 + 1.5);
   keepOut(gwx - 3, lot.front - lot.face * (yard + 0.5), gwx + 3, lot.front); drive(gwx - 2.6, lot.front - lot.face * yard, gwx + 2.6, lot.front);
-  Object.assign(lot, { x: xc, z: zc, w, d, h, stories: st, rot, garageX: gwx });
+  const f = lot.face, L = (lx, lz) => [xc + f * lx, zc + f * lz];
+  solid(xc - w / 2, zc - d / 2, xc + w / 2, zc + d / 2); solid(gwx - 3.1, zc + f * (d / 2 - 7), gwx + 3.1, zc + f * d / 2);
+  pedDoor('home', [L(0.4, d / 2 - 0.6), L(0.4, d / 2 + 0.5), L(0.6, d / 2 + 1.6), L(0.6, d / 2 + yard), [xc + f * 0.6, lot.front + f * 0.5]]);   // the porch, the walk
+  Object.assign(lot, { x: xc, z: zc, w, d, h, stories: st, rot, garageX: gwx, door: { x: xc + f * 0.4, z: zc + f * d / 2 } });
 }
 
 /* ---- everything ---- */

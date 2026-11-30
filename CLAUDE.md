@@ -41,7 +41,7 @@ fictional (default FAIRHAVEN).
 | `js/roads.js` | `ROADS`: the street graph (crossings + far ends), `route(from, to)` (Dijkstra over node × heading: no U-turns on screen), `lane` (right-hand offsets), `way(from, to, pre, post, o)`; `Way` (rounded, sampled polyline with headings and a curvature / braking speed limit) — see "Units & traffic" |
 | `js/units.js` | `UNIT_TYPES`, `ROSTER`, `HOSP` (the ER places), `Unit` (homes, run state machine, zones, traffic rules, light bars; `radio` / `short` names, `callRef`; `transport` / `leaveHospital`; the ladder's aerial: `aimAerial`, `aerialTip`, `aerialK` / `aerialWant`), `UNITS`, `ZONES`, `houseDest` / `farDest`; `Visitor`, `VISITORS`, `VISITS`, `MOVERS`, `offEnd` / `throughWay` — see "Units & traffic" |
 | `js/traffic.js` | `CIVS` (a pool of `CIV_MAX` civilian cars), `Civ` (spawn off screen → across town → off screen; following, crossings and their boxes `CIV_BOXES`, giving way to units `unitCap`, pulling over for code 3, easing round obstacles, backing off), `TRAFFIC` (spawning by `trafficWanted`: `CFG.traffic` by the hour), `wayBoxes`, `boxConflict`, `alongStreet` — see "Civilian traffic" |
-| `js/peds.js` | `PEDS`: pedestrians (a concept, being built out per the plan): one InstancedMesh of seven-box figures, a graph of sidewalk corners and crosswalks, crossing on the green / when clear, stopping short of vehicles' paths; `CFG.peds` (`?peds=`), `PEDS.overlaps()` |
+| `js/peds.js` | `PEDS`: pedestrians (being built out per the plan, A1 done): one InstancedMesh of seven-box figures (the first `PED_RES` 3 slots kept for the pursuit, zero matrices), a graph of sidewalk corners and crosswalks, crossing on the green / when clear, stopping short of vehicles' paths; trips door to door (`PED_DOORS` from `CITY.doors`, goals by the hour `PED_GOALS` / `PED_FROM`, `distTo`: Dijkstra per door; 'in' = hidden inside, the park strolled round: 'linger'); joggers wander; `CFG.peds` (`?peds=`), `PEDS.overlaps()`, `PEDS.trips` |
 | `js/radio.js` | line pools (`DISPATCH_LINES`, `ACK_LINES`, `ON_SCENE`, `UPDATE_LINES`, `CLEAR_LINES`…), `radioLine(pool, vars)`, load tiers, `cadNow`, `RADIO` (the queue the terminal prints) — see "CAD" |
 | `js/incidents.js` | `INCIDENT_TYPES`, sites (houses, `BUSINESSES`, street spots, crossings, far ends), `pickSite`, `siteSlots`, `siteDest` |
 | `js/dispatch.js` | `DISPATCH` (calls, assignment, the call's course, `onState`), `TERM` (the CAD terminal DOM) |
@@ -58,7 +58,7 @@ fictional (default FAIRHAVEN).
 
 ## Rules / conventions
 - **After changing any JS/CSS file, bump the cache-buster** `?v=N` on all `<script>`/`<link>` tags in
-  `index.html` (WE's CEF caches aggressively). Current: `v=25`.
+  `index.html` (WE's CEF caches aggressively). Current: `v=26`.
 - **New WE property**: add it to `project.json`, read it in `applyUserProperties` (`main.js`) into `CFG`,
   then run `python tools/gen_properties.py`. Property `order` decides the browser-drawer group
   (0–9 camera/time, 10–19 audio/calls, 20–29 terrain & season, 30–39 panel & terminal, 40–49 units, 50–59 town).
@@ -94,6 +94,7 @@ fictional (default FAIRHAVEN).
 - **Vegetation**: `CITY.vegAt(x, z)` 0 (streets, `CITY.keep` rectangles: buildings, lots, driveways) … `zones`
   (yards 0.3, park 0.45…) … 1 outside the town. Register anything new on the ground with `keepOut` / `paved`, and a
   driveway onto a street with `drive` (no street light there; street lights are built last, `buildStreetLights`).
+- **Doors** (`CITY.doors`, `pedDoor(kind, pts, w)`): `pts` by hand from 0.6 m inside the wall to the sidewalk's building side (0.5 m in from the block's edge), round the lots' cars and off the units' drives (footpaths: `footpath`); kinds home / shop / school / hosp / office / park. `CITY.solids`: building footprints (the tests keep the figures out of them). A house's door: `lot.door`.
 - Plane layering (y): ground −0.02, road 0.01, sidewalk 0.02, lots / aprons 0.025–0.027, markings 0.04.
 
 ## Units & traffic (`js/units.js`, `js/roads.js`)

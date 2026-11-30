@@ -51,7 +51,7 @@ const SCENES = {
     until: () => { const S = SUSPECT, c = DISPATCH.calls[0]; CAM_TGT.set(S.pos.x + 12, 0, S.pos.z - 12); updateCamera(); return S.state === 'responding' && Math.abs(S.pos.x) < 110 && Math.abs(S.pos.z) < 110 && c.units.some(u => u.aid && u.state === 'responding' && Math.hypot(u.pos.x - S.pos.x, u.pos.z - S.pos.z) < 70); } },
   // pedestrians (a concept): one of them halfway over a signalled crosswalk, others near; the town by day; an evening
   peds: { hour: 13, season: 'summer', zoom: 330, at: [50, 50], prep: () => { CFG.calls = 0; __t.sim(30); },
-    until: () => { const L = PEDS.list.slice(0, PEDS.n), p = L.find(p => p.e.kind === 'cross' && p.e.sig && p.s > 3 && p.s < 8 && L.filter(q => Math.hypot(q.x - p.x, q.z - p.z) < 15).length > 3); if (p) { CAM_TGT.set(p.e.kx, 0, p.e.kz); updateCamera(); } return !!p; } },
+    until: () => { const L = PEDS.list.slice(0, PEDS.n), p = L.find(p => p.e && p.st === 'walk' && p.e.kind === 'cross' && p.e.sig && p.s > 3 && p.s < 8 && L.filter(q => Math.hypot(q.x - p.x, q.z - p.z) < 15).length > 3); if (p) { CAM_TGT.set(p.e.kx, 0, p.e.kz); updateCamera(); } return !!p; } },
   // (the figure itself: eight of them set out in a row on Main St's sidewalk, at different points of the stride; the last two running)
   pedmodel: { hour: 15, season: 'summer', zoom: 1250, at: [20, 56], prep: () => { CFG.calls = 0; CFG.traffic = 0; CFG.showPanel = false; CFG.terminal = false; applySettings();
     for (let i = 0; i < PEDS.n; i++) { const p = PEDS.list[i], k = i < 8; Object.assign(p, { x: k ? 14.6 + i * 1.55 : 400, z: k ? 56 + (i % 2) * 0.5 : 400, yaw: i % 3 === 2 ? Math.PI * 0.75 : -Math.PI / 4 + i * 0.12, ph: i * 0.9 + 0.6, amp: i > 5 ? 0.85 : i === 0 ? 0 : 0.5, v: i > 5 ? 3 : 1.3 }); PEDS.pose(p); }
