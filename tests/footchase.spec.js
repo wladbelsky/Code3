@@ -31,7 +31,7 @@ test('a foot pursuit: he runs over the corners and a crosswalk, the officer afte
   // the officer keeps 0–12 m behind him; Air 1's orbit is on him
   const r2 = await wp.run(() => {
     const S = __c.scene, air = HELIS.find(h => h.type === 'air1'); let gapMax = 0, follow = 0, n = 0;
-    while (S.ph === 'run' && n++ < 2400) { __t.sim(0.05); if (S.ph !== 'run') break; gapMax = Math.max(gapMax, S.sus.s - S.cop.s); if (air.goal && air.goal.follow && air.goal.x === S.sus.x) follow++; }
+    while (S.ph === 'run' && n++ < 2400) { __t.sim(0.05); if (S.ph !== 'run') break; gapMax = Math.max(gapMax, S.sus.s - S.cop.s); if (air.goal && air.goal.follow && Math.hypot(air.goal.x - S.sus.x, air.goal.z - S.sus.z) < 1) follow++; }
     return { ph: S.ph, kneel: S.sus.kneel, gapMax, follow };
   });
   expect(r2).toMatchObject({ ph: 'down', kneel: true });

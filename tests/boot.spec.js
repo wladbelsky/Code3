@@ -59,7 +59,7 @@ test('perfReport: frame / CPU times, draw calls, triangles and the scene state o
     const saved = perfFlags({ gputime: true }), stored = localStorage.getItem('code3-perf'); perfFlags({});
     return { out, saved, stored, left: PERF.recs.length };
   });
-  expect(r.out.three).toBe('r149');
+  expect(r.out.three).toBe('r187');
   expect(r.out.frames).toBeGreaterThan(5);
   expect(r.out.fps).toBeGreaterThan(50);
   expect(r.out.drawCalls).toBeGreaterThan(20);
@@ -70,4 +70,13 @@ test('perfReport: frame / CPU times, draw calls, triangles and the scene state o
   expect(r.stored).toBe('{"gputime":true}');
   expect(r.saved).toContain('reload');
   expect(r.left).toBe(0);
+});
+
+test('no shader compiles after the warm-up: a night with calls, lights and rain renders with the programs already built', async ({ wp }) => {
+  await wp.boot({ query: '?hour=22&sky=rain' });
+  const p0 = await wp.run(() => { __t.render(); return renderer.info.programs.length; });
+  await wp.run(() => { DISPATCH.newCall('structure'); DISPATCH.newCall('search'); DISPATCH.newCall('vehicle'); });
+  for (let i = 0; i < 6; i++) await wp.run(() => { __t.sim(15); __t.render(); });
+  const p1 = await wp.run(() => renderer.info.programs.length);
+  expect(p1).toBe(p0);
 });

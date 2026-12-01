@@ -103,7 +103,7 @@ function pedPose(A, k, p) {
 }
 
 const PEDS = {
-  mesh: null, umb: null, umbOwner: [], umbOpen: false, dressed: null, list: [], n: 0, max: 0, nodes: [], edges: [], rnd: null, veh: [], manT: 0, doors: PED_DOORS, trips: 0, road: [], gen: 0, sepT: 0, bk: [], scenes: [], roles: [],
+  mesh: null, umb: null, umbOwner: [], umbOpen: false, dressed: null, list: [], n: 0, max: 0, nodes: [], edges: [], rnd: null, veh: [], manT: 0, want: 0, doors: PED_DOORS, trips: 0, road: [], gen: 0, sepT: 0, bk: [], scenes: [], roles: [],
   r(a, b) { return a + this.rnd() * (b - a); },
   pick(l) { return l[Math.floor(this.rnd() * l.length)]; },
   /* how many are about: by the hour, the weather and the season */
@@ -142,7 +142,7 @@ const PEDS = {
       um.count = 0; um.visible = false; for (let j = 0; j < this.max; j++) { um.setColorAt(j, c.setHex(0xffffff)); this.umbOwner.push(null); }
       scene.add(um);
       this.dress(seasonNow());
-      this.n = this.wanted(); for (let i = 0; i < this.n; i++) this.spawn(this.list[i], true);
+      this.n = this.want = this.wanted(); for (let i = 0; i < this.n; i++) this.spawn(this.list[i], true);
       mesh.count = (PED_RES + this.n) * PED_PARTS; for (let i = 0; i < this.n; i++) this.pose(this.list[i]);
     } finally { Math.random = sys; }
   },
@@ -248,12 +248,13 @@ const PEDS = {
   },
   /* out of door D (standing at its first point) toward a goal by the hour */
   leave(p, D, goal) {
-    p.from = D; p.goal = goal || this.pickDoor(PED_GOALS, D); p.door = D;
+    p.from = D; p.goal = goal || (this.want < this.n * 0.8 ? this.nearDoor(D) : this.pickDoor(PED_GOALS, D)); p.door = D;   // (far fewer wanted: in at the nearest door)
     if (!D.park) { this.path(p, D.pts, 'edge'); p.pk = 1; return; }
     p.buf.length = 0; const a = Math.atan2(p.z - PED_HUB.z, p.x - PED_HUB.x);
     this.arc(p, a, D.a, Math.hypot(p.x - PED_HUB.x, p.z - PED_HUB.z), 5.5); for (const q of D.pts) p.buf.push(q);
     this.path(p, p.buf, 'edge');
   },
+  nearDoor(D) { const o = D.pts[D.pts.length - 1]; let b = null, bd = 1e9; for (const q of PED_DOORS) { if (q === D || q.park || q.e.closed || q.plaza) continue; const t = q.pts[q.pts.length - 1], d = Math.hypot(t[0] - o[0], t[1] - o[1]); if (d < bd) { bd = d; b = q; } } return b || this.pickDoor(PED_GOALS, D); },
   /* at the goal's place on the sidewalk: up its path (round the gazebo to a place to stand, in the park) */
   arrive(p) {
     const D = p.goal; p.door = D; p.goal = null; p.tgt = -1;
@@ -340,7 +341,8 @@ const PEDS = {
     return false;
   },
   tick(p, dt) {
-    if (p.st === 'in') { if ((p.t -= dt) <= 0) { const D = p.nextDoor || this.pickDoor(PED_FROM, p.door), G = p.nextGoal; p.nextDoor = p.nextGoal = null; p.x = D.pts[0][0]; p.z = D.pts[0][1]; p.yaw = Math.atan2(D.pts[1][1] - p.z, D.pts[1][0] - p.x); this.leave(p, D, G); } return; }
+    if (p.st === 'in') { if ((p.t -= dt) <= 0 && !(this.n > this.want && !p.nextDoor)) {   // (fewer wanted: it stays in till dropped)
+      const D = p.nextDoor || this.pickDoor(PED_FROM, p.door), G = p.nextGoal; p.nextDoor = p.nextGoal = null; p.x = D.pts[0][0]; p.z = D.pts[0][1]; p.yaw = Math.atan2(D.pts[1][1] - p.z, D.pts[1][0] - p.x); this.leave(p, D, G); } return; }
     if ((p.nearT -= dt) <= 0) {   // the vehicles near it: looked up now and then
       p.nearT = 0.4; p.near.length = 0;
       for (const o of this.veh) { const R = 45 + 2.2 * Math.abs(o.v); if (Math.abs(o.pos.x - p.x) < R && Math.abs(o.pos.z - p.z) < R) p.near.push(o); }
@@ -420,6 +422,7 @@ const PEDS = {
     }
     p.v += clamp(vt - p.v, -7 * dt, 3 * dt);
     const o0 = p.o, ov = (p.dash -= dt) > 0 || p.esc > 0 ? 2.6 : p.ovT > 0 ? 1.4 : 0.9; p.o += clamp(oT - p.o, -ov * dt, ov * dt);
+    if (p.near.length && p.o !== o0 && this.zone(p, e.a.x + e.dx * p.s + e.ox * (p.o + Math.sign(p.o - o0) * 0.3), e.a.z + e.dz * p.s + e.oz * (p.o + Math.sign(p.o - o0) * 0.3)) === 1 && this.zone(p, p.x, p.z) !== 1) p.o = o0;   // (not sideways into a moving one's body or way)
     if (p.st !== 'wait') p.s += p.v * dt;
     p.x = e.a.x + e.dx * p.s + e.ox * p.o; p.z = e.a.z + e.dz * p.s + e.oz * p.o;
     const dl = (p.o - o0) / dt; if (p.v > 0.3) yt = Math.atan2(e.dz * p.v + e.oz * dl, e.dx * p.v + e.ox * dl);
@@ -437,7 +440,7 @@ const PEDS = {
     for (const o of MOVERS) if (o.model.group.visible) V.push(o);
     for (const o of CIVS) if (o.on) V.push(o);
     if ((this.manT -= dt) <= 0) {   // more of them or fewer: the last one of the pool, while it is off the screen
-      this.manT = 0.5; const want = this.wanted();
+      this.manT = 0.5; const want = this.want = this.wanted();
       if (this.n < want) { if (this.spawn(this.list[this.n], T < 2)) this.n++; }
       else if (this.n > want) for (let k = this.n - 1; k >= 0; k--) {   // (one gone in, or off the screen — any of them: it takes the last slot, the last one takes its)
         const p = this.list[k]; if (p.watch || p.nextDoor || !(p.st === 'in' || !VIEW.onScreen(_pv.set(p.x, 1, p.z), 0.12))) continue;
@@ -485,6 +488,7 @@ const PEDS = {
   capFor(o, w) {
     o.pedHold = false;
     if (!w || w.rev || !this.road.length || w.len - w.s < 1) { o.pedT = 0; return 99; }   // (there: it stands, it does not wait)
+    const v = Math.max(0, o.v), turn = o.len > 7 && v > 0.3 && Math.abs(angleWrap(w.at(w.s + 6 + v * v / 4, _pt1).h - w.at(w.s - o.len / 2, _pt2).h)) > 0.2;   // (a long one in a turn — or into one within its braking distance: its tail swings wide)
     if (o.pedIgnore > T) {   // (T: the sim's clock) held too long: it creeps on, its way taken as clear — but not into one right at its bumper
       o.pedT = 0; const c = Math.cos(o.pos.h), sn = Math.sin(o.pos.h);
       const i0 = this.wayIdx(w), hw = o.wid / 2 + 0.8;
@@ -492,14 +496,15 @@ const PEDS = {
         const dx = p.x - o.pos.x, dz = p.z - o.pos.z, al = dx * c + dz * sn; if (Math.abs(dx) > o.len + 6 || Math.abs(dz) > o.len + 6) continue;
         if (al > o.len / 2 - 3 && al < o.len / 2 + 1.5 && Math.abs(-dx * sn + dz * c) < o.wid / 2 + 1.2) return 0;
         if (Math.abs(al) < o.len / 2 + 0.5 && Math.abs(-dx * sn + dz * c) < o.wid / 2 + 0.5) return 0;   // (nor with someone at its side: they go by it)
+        if (turn && al < 0 && al > -o.len / 2 - 0.6 && Math.abs(-dx * sn + dz * c) < o.wid / 2 + 1.6) return 0;   // (nor a long one turning with someone by its tail)
         for (let i = i0; i < w.n && w.S[i] <= w.s + o.len / 2 + 2.5; i++) if (w.S[i] >= w.s + o.len / 2 - 1.5 && Math.hypot(w.X[i] - p.x, w.Z[i] - p.z) < hw) return 0;   // (nor where its nose turns to in the next metres)
       }
       return 99;
     }
-    const v = Math.max(0, o.v), reach = o.len / 2 + v * v / 5 + 5, R = reach + 4, hw = o.wid / 2 + 0.9 + (o.len > 7 ? 0.7 : 0), hw2 = hw * hw, from = w.s + o.len / 2 - 0.4;   // (a long one sweeps wider in a turn)
+    const reach = o.len / 2 + v * v / 5 + 5, R = reach + 4, hw = o.wid / 2 + 0.9 + (o.len > 7 ? 0.7 : 0), hw2 = hw * hw, from = w.s + o.len / 2 - 0.4;   // (a long one sweeps wider in a turn)
     const c = Math.cos(o.pos.h), sn = Math.sin(o.pos.h);
     const L = CITY_LAYOUT, inBox = L.avenues.some(a => Math.abs(o.pos.x - a.x) < 7.4) && L.streets.some(q => Math.abs(o.pos.z - q.z) < 7.4);
-    let best = 99; const turn = o.len > 7 && v > 0.3 && Math.abs(angleWrap(w.at(w.s + 6, _pt1).h - w.at(w.s - o.len / 2, _pt2).h)) > 0.2;   // (a long one in a turn: its tail swings wide)
+    let best = 99;
     for (const p of this.road) {
       if (Math.abs(p.x - o.pos.x) > R || Math.abs(p.z - o.pos.z) > R) continue;
       const dx = p.x - o.pos.x, dz = p.z - o.pos.z, al = dx * c + dz * sn;

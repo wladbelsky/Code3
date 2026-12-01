@@ -25,8 +25,8 @@ Original work in the genre: no names, logos, models or assets of existing games 
 fictional (default FAIRHAVEN).
 
 ## Stack & layout
-- Plain JS, no build step, no npm. `'use strict'` classic scripts sharing **global** scope
-  (no modules). three.js **r149** is vendored as `js/three.min.js` — never edit it.
+- Plain JS, no build step for the game, no npm at runtime. `'use strict'` classic scripts sharing **global** scope
+  (no modules). three.js **r187** is bundled as `js/three.min.js` (a global `THREE`, IIFE) — never edit it by hand: see "three.js".
 - `index.html` loads scripts in dependency order (later files use globals of earlier ones):
   `core → models → vehicles → city → terrain → effects → roads → units → traffic → peds → radio → incidents → dispatch → scenes → helis → persist → main → properties → settings`,
   then an inline script registers the WE audio listener (or starts the browser demo beat).
@@ -57,9 +57,22 @@ fictional (default FAIRHAVEN).
 | `tools/preview.spec.js` | renders image candidates (`powershell -ExecutionPolicy Bypass -File tools/test.ps1 -c tools/preview.config.js [-g gif]` → `test-results/gif-<seed>.gif` animated 256², scene only (a dusk house fire, the aerial up), + `-sheet.png` stills: the Workshop preview `preview.gif` from `project.json` — WE takes ≤ 256 px, < 1 MB (aim < 500 KB), encoded with the `gifenc` devDependency; `test-results/<scene>-<seed>.jpg` 1280x720 for each of `SCENES` (the walkers: `peds` / `pedtown` / `pednight`, `footchase`) (`-g "night,"` for one), `screenshots/<scene>.jpg` in README.md; copy the best over them). A scene whose moment never comes fails |
 | `tests/`, `playwright.config.js`, `package.json` | automated tests (Playwright Test) — see "Running & testing" (the walkers: `peds.spec.js`, `footchase.spec.js`); `tools/test.ps1` runs them in Docker, `.github/workflows/tests.yml` in CI |
 
+## three.js (`js/three.min.js`, `tools/build_three.*`)
+- r187 (`three` 0.187.0 in `package.json` devDependencies), bundled with esbuild 0.28.2 into an IIFE that sets the
+  global `THREE` (`tools/three-entry.js`: `export * from 'three'`). Rebuild: `bash tools/build_three.sh` (needs Node; or
+  `powershell -File tools/build_three.ps1`, in Docker). The banner carries the version; `repo.spec.js` checks it matches
+  `package.json`. Bump the cache-buster on `three.min.js` like every other script.
+- **The r149 look** (`core.js` top): `THREE.ColorManagement.enabled = false` (hex colours as they are), the renderer's
+  `outputColorSpace = LinearSRGBColorSpace`; point / spot lights fall off like the legacy lights (the patched
+  `getDistanceAttenuation` in `lights_pars_begin`); every light intensity is × `LIGHT_K` (π) where it is set.
+  Shadows: `PCFShadowMap` (PCFSoft is gone). Buffer updates: `clearUpdateRanges()` / `addUpdateRange(start, count)`.
+- **No shader compiles after the start**: `warmShaders()` (`main.js`) compiles every program the scene can need
+  (`compileAsync`, once per number of lit spot lights) before the loop starts; `shadersReady` / `shadersAll`.
+  Something with a new material or a new light count at runtime compiles a program mid-frame (a hitch): warm it there.
+
 ## Rules / conventions
 - **After changing any JS/CSS file, bump the cache-buster** `?v=N` on all `<script>`/`<link>` tags in
-  `index.html` (WE's CEF caches aggressively). Current: `v=34`.
+  `index.html` (WE's CEF caches aggressively). Current: `v=35`.
 - **New WE property**: add it to `project.json`, read it in `applyUserProperties` (`main.js`) into `CFG`,
   then run `python tools/gen_properties.py`. Property `order` decides the browser-drawer group
   (0–9 camera/time, 10–19 audio/calls, 20–29 terrain & season, 30–39 panel & terminal, 40–49 units, 50–59 town).
@@ -175,7 +188,8 @@ fictional (default FAIRHAVEN).
 - **How many**: `CFG.peds` (property `peds`, 0–160, default 60, order 43) by day; fewer at night, in the rain and in winter.
   The pool is built for the maximum once; `n` live in slots `PED_RES + idx` (`list[idx].i === PED_RES + idx`), `mesh.count`
   up to the last. Fewer wanted: a figure is dropped only when it is 'in' or off the screen (`drop(k)`: swapped into the
-  last slot, colours rewritten) — never vanishes in view. 0: all of them gone once they have gone in or off the screen.
+  last slot, colours rewritten) — never vanishes in view. Meanwhile one that goes in stays in till dropped, and one setting out with far fewer
+  wanted (< 80 %) heads for the nearest door (`nearDoor`). 0: all of them gone once they have gone in or off the screen.
 - **Where**: door to door (`PED_DOORS`, goals by the hour), the park strolled round, joggers; the sidewalk / crosswalk
   graph (crossing on the green or when clear; `sep` keeps them apart); scenes shut sidewalks and gather onlookers
   (`sceneOpen` / `close` / `gather` / `release`); umbrellas in the rain (not winter), winter colours (`dress`).
@@ -386,7 +400,7 @@ fictional (default FAIRHAVEN).
   `PLAIN_MAT`). Every node that moves, rotates, toggles `visible` or swaps its material at runtime (bay doors, signal
   lamps, signs) **must be listed as dynamic**. Don't keep references to static meshes after the builder returns.
 - Repeated objects are `InstancedMesh` (vegetation, street light pools, the signals' lit lamps: one mesh moved and
-  recoloured, `CITY.sigLamps`). **InstancedMesh turns `frustumCulled` off** (r149: its sphere is the geometry's): the
+  recoloured, `CITY.sigLamps`). **An InstancedMesh's bounding sphere** covers all its instances only once `computeBoundingSphere()` is called (r187); the moving pools set `frustumCulled = false`: the
   vegetation is one mesh per kind **and sector** (`VEG_CELL`) with the sector's own bounding sphere and culling back on —
   one mesh for all 820 trees drew them all (and into the shadow map) for the ~20 on screen. A dynamic group that moves
   as a whole (a bay door) is merged on its own (`mergeStatic(door, [])`).
@@ -422,7 +436,7 @@ fictional (default FAIRHAVEN).
   `perfReport(60)` logs and returns frame ms (avg / p95 / max, hitches > 2 vsyncs), CPU ms (the steps + the render call),
   draw calls, triangles, programs / geometries / textures, simRate and the scene's state (night, wet, load, calls, cars,
   people). `perfFlags({ gputime: true })` + reload: GPU ms per frame (`EXT_disjoint_timer_query_webgl2`); the flags live in
-  localStorage `code3-perf` (WE passes no URL parameters; `?gputime=1` in a browser). Plan B compares against the r149 baseline.
+  localStorage `code3-perf` (WE passes no URL parameters; `?gputime=1` in a browser). Plan B compares against the r149 baseline (see README, "Performance").
 - **Close-ups in the browser**: `CFG.zoom = 320; CAM_TGT.set(x, 0, z); updateCamera()`; hide the UI with
   `#panel, #cfgGear` → `display: none`. The Browser pane's screenshot can show a stale frame: render by hand
   (`renderer.render(scene, camera)`) and take it in a call of its own.

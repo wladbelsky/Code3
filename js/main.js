@@ -70,13 +70,14 @@ function init() {
   const canvas = document.getElementById('c');
   renderer = new THREE.WebGLRenderer({ canvas, antialias: true, precision: 'highp', powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
-  renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.outputColorSpace = THREE.LinearSRGBColorSpace;   // the r149 look (see core.js)
+  renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;            // (soft since r182; r149's PCFSoft is gone)
   PERF.init();
   scene = new THREE.Scene(); scene.fog = new THREE.Fog(0x9fc0da, 300, 900);
   camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 1200);
 
-  hemi = new THREE.HemisphereLight(0xffffff, 0x333333, 0.6); scene.add(hemi);
-  sunLight = new THREE.DirectionalLight(0xffffff, 1);
+  hemi = new THREE.HemisphereLight(0xffffff, 0x333333, 0.6 * LIGHT_K); scene.add(hemi);
+  sunLight = new THREE.DirectionalLight(0xffffff, LIGHT_K);
   sunLight.castShadow = CFG.shadows;
   sunLight.shadow.mapSize.set(2048, 2048);
   Object.assign(sunLight.shadow.camera, { left: -50, right: 50, top: 50, bottom: -50, near: -200, far: 700 });   // bounds: fitShadow()
@@ -102,7 +103,30 @@ function init() {
   buildUnits(); buildHelis(); buildTraffic(); PEDS.build(); WEATHER.build();
   TERM.build();
   buildUI(); PERSIST.restore(); applySettings(); resize(); updateEnvironment(); updateLights();
-  requestAnimationFrame(frame);
+  const start = () => { shadersReady = true; requestAnimationFrame(frame); };
+  warmShaders().then(start, start);
+}
+/* Shader warm-up: compileAsync (KHR_parallel_shader_compile) instead of compiling on first sight, so nothing compiles
+   later: at dusk (Air 1's searchlight on), on the first fire (the pools hidden till then), in the rain (the wet road's
+   meshes). compile() only walks visible objects: everything hidden is shown during its synchronous part. Programs
+   depend on the number of visible spot lights (Air 1's, at night): one pass per count. The frame loop starts once the
+   current count is ready; the other follows in the background (shadersAll). */
+let shadersReady = false, shadersAll = false;
+function warmShaders() {
+  const hidden = [], spots = [];
+  scene.traverse(o => { if (o.isSpotLight) spots.push(o); else if (!o.visible) hidden.push(o); });
+  const shown = l => { for (let q = l; q; q = q.parent) if (!q.visible) return false; return true; };
+  const vis = spots.map(l => l.visible);
+  const show = n => { hidden.forEach(o => { o.visible = true; }); spots.forEach((l, i) => { l.visible = i < n; }); };
+  const back = () => { hidden.forEach(o => { o.visible = false; }); spots.forEach((l, i) => { l.visible = vis[i]; }); };
+  const pass = n => {   // (compileAsync leaves out the shadow pass's depth programs: one render once the rest is ready builds them)
+    show(n); let p; try { p = renderer.compileAsync(scene, camera); } finally { back(); }
+    return p.then(() => { show(n); try { renderer.shadowMap.needsUpdate = true; renderer.render(scene, camera); } finally { back(); } });
+  };
+  const now = spots.filter(shown).length, counts = []; for (let n = 0; n <= spots.length; n++) if (n !== now) counts.push(n);
+  const fail = e => { console.warn('shader warm-up failed', e); };
+  let first; try { first = pass(now); } catch (e) { fail(e); first = Promise.resolve(); }
+  return first.then(() => { counts.reduce((p, n) => p.then(() => pass(n)), Promise.resolve()).catch(fail).then(() => { shadersAll = true; }); });
 }
 
 /* ---- camera: orthographic, isometric; 1 unit = 1 m, ~125 m of screen height at 100 % ---- */
@@ -149,9 +173,9 @@ function updateEnvironment() {
   const sunDir = dirOf(sp.az, Math.max(sp.elev, 7)), moonDir = dirOf(sp.az + 160, 42);
   const dir = sunDir.lerp(moonDir, smoothstep(-2, -7, sp.elev)).normalize();
   sunLight.position.copy(dir).multiplyScalar(300); sunLight.target.position.set(0, 0, 0);
-  sunLight.color.copy(k.sun); sunLight.intensity = k.si;
+  sunLight.color.copy(k.sun); sunLight.intensity = k.si * LIGHT_K;
   _hg.setHex(S.hg).multiplyScalar(lerp(0.35, 1, smoothstep(-8, 12, sp.elev)));
-  hemi.color.copy(k.hs); hemi.groundColor.copy(k.hg).lerp(_hg, 0.6); hemi.intensity = k.hi;
+  hemi.color.copy(k.hs); hemi.groundColor.copy(k.hg).lerp(_hg, 0.6); hemi.intensity = k.hi * LIGHT_K;
   scene.fog.color.copy(k.fog);
   // the weather: rain dims the sun and greys the sky (the lights come on sooner); fog closes in
   const wr = WEATHER.rain, wf = WEATHER.fog, oc = Math.max(wr * 0.9, wf);
@@ -178,7 +202,7 @@ function updateLights() {
   }
   for (const s of SEARCHLIGHTS) {
     const on = ENV.lightsOn * s.enabled;
-    if (s.light) { s.light.intensity = s.o.intensity * on; s.light.visible = ENV.lightsOn > 0; }
+    if (s.light) { s.light.intensity = s.o.intensity * on * LIGHT_K; s.light.visible = ENV.lightsOn > 0; }
     if (s.cone) s.cone.material.uniforms.uOpacity.value = s.o.coneOpacity * on * (0.45 + 0.55 * ENV.night);
   }
 }

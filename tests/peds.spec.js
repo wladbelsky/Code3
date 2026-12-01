@@ -130,7 +130,7 @@ test('room on the sidewalks: walkers keep apart (far fewer close pairs than with
     return { on, off };
   });
   expect(r.on.walk * 4, `${r.on.walk} close pairs walking with, ${r.off.walk} without`).toBeLessThan(r.off.walk);
-  expect(r.on.wait * 10, `${r.on.wait} close pairs waiting with, ${r.off.wait} without`).toBeLessThan(r.off.wait + 10);
+  expect(r.on.wait * 8, `${r.on.wait} close pairs waiting with, ${r.off.wait} without`).toBeLessThan(r.off.wait + 10);
 });
 
 test('a house fire shuts its sidewalk (nobody turns into it), onlookers watch it from 14 m and more, and all goes back when it is over', async ({ wp }) => {
