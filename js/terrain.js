@@ -169,7 +169,7 @@ const WUP_T = new V3(0, 1, 0), VEG_SCALE = 3.2;   // the vegetation was made for
 const RAIN_N = 1600, WET_BARS = 32, _wv = new V3(), _wm = new THREE.Matrix4(), _wc = new THREE.Color(), _ws = new V3(), _wp = new V3();
 const WET_D = new V3(), _wq = new THREE.Quaternion();   // (a reflection runs toward the camera, down the screen: WEATHER.aimWet)
 const WEATHER = {
-  kind: 'clear', rain: 0, fog: 0, timer: rand(300, 1200), mesh: null, drops: null, film: null, lamps: null, bars: null,
+  kind: 'clear', rain: 0, fog: 0, timer: rand(300, 1200), mesh: null, drops: null, film: null, lamps: null, bars: null, gloss: false,
   build() {
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(RAIN_N * 6), 3));
     const m = new THREE.LineBasicMaterial({ color: 0xd4e0ee, transparent: true, opacity: 0, depthWrite: false, fog: false });
@@ -190,6 +190,13 @@ const WEATHER = {
     this.bars = new THREE.InstancedMesh(sg, smear(0xffffff), WET_BARS); this.bars.count = 0; this.bars.setColorAt(0, _wc.setHex(0xffffff));
     for (const o of [this.lamps, this.bars]) { o.frustumCulled = false; o.renderOrder = 1; o.visible = false; scene.add(o); }
   },
+  /* WebGPU (clustered lights, main.js): the film turns glossy — the light bars, lamps and fires shine on the wet road */
+  glossy() {
+    const f = this.film, g = f.geometry, n = g.attributes.position.count;
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(n * 3).map((_, i) => i % 3 === 1 ? 1 : 0), 3));
+    f.material.dispose(); f.material = new THREE.MeshPhongMaterial({ color: 0x06090e, specular: 0x000000, shininess: 40, transparent: true, opacity: 0, depthWrite: false });
+    this.gloss = true;
+  },
   roll() {
     const h = getNow().getHours(), r = Math.random();
     return r < 0.22 ? 'rain' : r < 0.36 && h >= 4 && h < 11 ? 'fog' : 'clear';
@@ -204,7 +211,7 @@ const WEATHER = {
     const w = ENV.wet, on = w > 0.02, B = this.bars;
     this.film.visible = this.lamps.visible = B.visible = on; if (!on) return;
     if (this.az !== camAz) this.aimWet();
-    this.film.material.opacity = 0.42 * w;
+    this.film.material.opacity = 0.42 * w; if (this.gloss) this.film.material.specular.setScalar(2.2 * w * lerp(0.15, 1, ENV.night));   // (the sun's highlight would be one sheet: kept down by day)
     this.lamps.material.opacity = 0.42 * w * ENV.lightsOn;
     B.material.opacity = 0.6 * w * lerp(0.45, 1, ENV.night);
     let n = 0;

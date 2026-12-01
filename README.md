@@ -27,7 +27,9 @@ From source:
 ## Performance
 
 Light on purpose: the town is a few hundred draw calls, the simulation a fraction of a millisecond a frame. It draws
-with WebGPU (three.js r187) where the browser has it — Wallpaper Engine's does — and falls back to WebGL 2 otherwise. To go
+with WebGPU (three.js r187) where the browser has it — Wallpaper Engine's does — and falls back to WebGL 2 otherwise. On
+WebGPU the light bars, the fires and the street lamps really light what is around them (up to ~100 lights at once, on the
+wet road too); on WebGL 2 they glow as before. `perfFlags({ glow: false })` (or `?glow=0`) turns those lights off. To go
 lighter still: lower the **FPS limit** in Wallpaper Engine's settings (30 is plenty), turn **Shadows** off, lower
 **Civilian traffic**. Wallpaper Engine pauses it under fullscreen apps by default.
 
@@ -170,7 +172,7 @@ keeps only the light bars swapping on the beat).
 
 Serve the folder (`python -m http.server 8766`) and open `http://localhost:8766/`. The ⚙ Settings drawer mirrors the
 wallpaper properties and has a demo beat and an audio-file player. URL parameters: `?hour=22`, `?zoom=150`,
-`?season=winter`, `?demo=1`, `?ts=4` (time scale), `?gl=webgl2` (the WebGL 2 fallback instead of WebGPU).
+`?season=winter`, `?demo=1`, `?ts=4` (time scale), `?gl=webgl2` (the WebGL 2 fallback instead of WebGPU), `?glow=0` (WebGPU without the dynamic lights).
 
 ## Tests
 

@@ -84,7 +84,20 @@ fictional (default FAIRHAVEN).
   visible lights changes, every lit material recompiles (a hitch of seconds). **The light set never changes**: the sun,
   the sky, the 4 `FlashLights` and Air 1's searchlight `SpotLight` — in the scene, not under the helicopter
   (`makeSearchlight`), moved onto its holder in `updateLights`, zero intensity by day and while hidden. Never add /
-  remove / show / hide a light at runtime.
+  remove / show / hide a light at runtime — except the clustered ones on WebGPU (below).
+- **Clustered lights (WebGPU only)**: `clusteredLights()` (`main.js`, after `renderer.init()`) sets `renderer.lighting =
+  new THREE.ClusteredLighting(LIGHTS_MAX 128, …)` (grid sized for the whole screen up front). Point / spot lights without
+  shadows are culled per tile and depth slice on the GPU and stay out of the shader cache key, so they may come and go.
+  **`GLOW`** (`effects.js`): emitters ask every step — `GLOW.add(p, colour, I, d)` (I as in `FlashLights`: × `LIGHT_K` ·
+  `FLASH_FIT` · d, decay 1, × `GLOW.boost` = the night boost); `GLOW.update()` (end of `step`) lights the strongest on the
+  screen with a pool of up to 96 `PointLight`s (made on demand) and hides the rest. Emitters: the flashing light bars and
+  the routine vehicles' amber lights, the street lamps at night (`glowLights`, `main.js`), the fires (`FireScene` /
+  `CarFireScene`, `flicker`), the beat flashes (`FX.lights.toGlow(32)`: no lights of their own). Air 1's searchlight is
+  hidden while dark; the wet road's film turns glossy (`WEATHER.glossy`: Phong, `specular` with `ENV.wet`). On WebGL 2
+  `GLOW.cap` = 0: `add` does nothing, the fixed set stays. Off: `?glow=0` / `perfFlags({ glow: false })`. `GLOW` lights
+  create objects (`generateUUID`): WebGPU runs are not seed-for-seed the same as WebGL 2 ones. Tested: `GLOW` selection
+  (`units.spec`), requests consumed / pool within its cap / ≤ `LIGHTS_MAX` (`checkInvariants`), lights lighting the street
+  and coming and going without a compile (`webgpu.spec`).
 - **No shader compiles after the start**: `warmShaders()` (`main.js`) compiles every pipeline the scene can need
   (`renderer.compileAsync`, hidden objects shown for its synchronous part) before the loop starts (`shadersAll`); only
   the shadow map's pipelines compile on the first frame, under the splash. Something with a new material at runtime
@@ -94,7 +107,7 @@ fictional (default FAIRHAVEN).
 
 ## Rules / conventions
 - **After changing any JS/CSS file, bump the cache-buster** `?v=N` on all `<script>`/`<link>` tags in
-  `index.html` (WE's CEF caches aggressively). Current: `v=36`.
+  `index.html` (WE's CEF caches aggressively). Current: `v=37`.
 - **New WE property**: add it to `project.json`, read it in `applyUserProperties` (`main.js`) into `CFG`,
   then run `python tools/gen_properties.py`. Property `order` decides the browser-drawer group
   (0–9 camera/time, 10–19 audio/calls, 20–29 terrain & season, 30–39 panel & terminal, 40–49 units, 50–59 town).

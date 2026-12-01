@@ -89,6 +89,11 @@
     if (!Number.isFinite(T) || !Number.isFinite(LOAD.level)) v.push('NaN in the clock or the load');
     if (LOAD.level < 0 || LOAD.level > 1) v.push(`LOAD out of range ${LOAD.level}`);
     for (const b of CITY.bays) if (!(b.door.k >= 0 && b.door.k <= 1)) v.push(`bay ${b.i} door at ${b.door.k}`);
+    // lights: GLOW requests consumed every step, the pool within its cap, all point / spot lights within the cluster capacity
+    if (GLOW.n) v.push(`GLOW requests left over ${GLOW.n}`);
+    if (GLOW.pool.length > GLOW.cap) v.push(`GLOW lights ${GLOW.pool.length} > ${GLOW.cap}`);
+    const nL = GLOW.pool.length + FX.lights.items.filter(i => i.l).length + SEARCHLIGHTS.filter(s => s.light).length;
+    if (nL > LIGHTS_MAX) v.push(`${nL} point / spot lights > ${LIGHTS_MAX}`);
     return v;
   };
 

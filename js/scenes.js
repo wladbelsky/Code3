@@ -81,6 +81,7 @@ class FireScene {
     // flames and black smoke by the heat; after it, steam fading over a minute
     const k = this.heat, steam = this.out ? Math.max(0, 1 - (T - this.outAt) / 60) : streams ? 0.6 : 0;
     this.acc.f = (this.acc.f || 0) + dt * 22 * k * (1 + 0.8 * b); this.acc.s = (this.acc.s || 0) + dt * (5 * k * (1 + b) + 3 * steam);
+    if (GLOW.cap && k > 0.02) for (let i = 0, n = b > 0.2 ? 5 : 3; i < n; i++) GLOW.add(_sp.copy(this.em[i]).setY(this.em[i].y + 0.6), 0xff7a28, 2.4 * k * (1 + 0.5 * b) * flicker(i * 2.3), 18);   // (the fire lights the house, the trucks, the street: WebGPU)
     while (this.acc.f > 1) {
       this.acc.f--; const e = this.em[Math.floor(Math.random() * (b > 0.2 ? 7 : k > 0.6 ? 4 : 3))];
       _sp.copy(e).add(_sv.set(rand(-0.8, 0.8), rand(-0.2, 0.4), rand(-0.8, 0.8)));
@@ -348,6 +349,7 @@ class CarFireScene {
     }
     const k = this.heat, steam = this.out ? Math.max(0, 1 - (T - this.outAt) / 30) : 0;
     this.acc.f = (this.acc.f || 0) + dt * 14 * k; this.acc.s = (this.acc.s || 0) + dt * (3 * k + 2 * steam);
+    if (GLOW.cap && k > 0.02) GLOW.add(_sp.copy(this.hood).setY(this.hood.y + 0.8), 0xff8030, 1.8 * k * flicker(this.pos.x), 12);
     while (this.acc.f > 1) { this.acc.f--; _sp.copy(this.hood).add(_sv.set(rand(-0.5, 0.5), 0, rand(-0.5, 0.5))); FX.fire.spawn(_sp, { v: _sv.set(WIND.x * 0.3, rand(2, 3.5), WIND.z * 0.3), s0: 0.9, s1: 1.9, life: rand(0.5, 0.8), a0: 0.9, color: 0xff8a30 }); }
     while (this.acc.s > 1) { this.acc.s--; const black = Math.random() < 3 * k / (3 * k + 2 * steam + 1e-6); FX.smoke.spawn(_sp.copy(this.hood).setY(2), { v: _sv.set(WIND.x * 0.9, rand(2, 3), WIND.z * 0.9), drag: 0.08, s0: 1.5, s1: 6, life: rand(4, 6), a0: black ? 0.55 : 0.3, color: black ? 0x2a2622 : 0xd8d8d4 }); }
   }

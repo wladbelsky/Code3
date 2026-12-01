@@ -35,5 +35,36 @@ test('WebGPU: a fire, a search with Air 1 and rain at night render and compile n
     lit = Math.max(lit, r.lit); expect(r.dev).toBe(true); expect(r.c.every(Number.isFinite)).toBe(true);
   }
   expect(lit, "Air 1's searchlight on").toBeGreaterThan(0);
+  expect(await wp.run(() => GLOW.used), 'the fire, the light bars, the lamps: lights (GLOW)').toBeGreaterThan(10);
   expect(await wp.run(() => __t.pipelines()), 'pipelines compiled').toBe(p0);
+});
+
+test('WebGPU: clustered lights light the town where they are and come and go without compiling', async ({ wp }) => {
+  await wp.boot({ gl: 'webgpu', query: '?hour=0' });
+  const setup = await wp.run(() => ({ clustered: !!renderer.lighting.getNode(scene).isClusteredLightsNode, cap: GLOW.cap,
+    builtin: renderer.lighting.getNode(scene).getBuiltinLights().map(l => l.type).sort(), flash: FX.lights.items.every(i => !i.l) }));
+  expect(setup.clustered, 'ClusteredLighting on WebGPU').toBe(true);
+  expect(setup.cap).toBeGreaterThan(0);
+  expect(setup.flash, 'the beat flashes go through GLOW').toBe(true);
+  expect(setup.builtin, 'only the sun and the sky stay in the shader').toEqual(['DirectionalLight', 'HemisphereLight']);
+  await wp.sim(3);
+  await wp.run(async () => { await __t.sampleRT(0, 0, 8, 8); await __t.sampleRT(0, 0, 8, 8); });
+  const p0 = await wp.run(() => __t.pipelines());
+  const street = await wp.run(() => GLOW.used);
+  expect(street, 'the street lamps lit at night').toBeGreaterThan(5);
+  // one light at a time over a street — the middle and off the view axis — against the lamps alone
+  const r = await wp.run(async () => {
+    const out = [];
+    for (const x of [-30, 0, 30]) {
+      const w = new THREE.Vector3(CAM_TGT.x + x, 1.5, 50), s = w.clone().project(camera);
+      const px = (s.x + 1) / 2 * innerWidth - 6, py = (1 - s.y) / 2 * innerHeight - 6;
+      GLOW.n = 0; GLOW.update(); const off = await __t.sampleRT(px, py, 12, 12);
+      GLOW.add(w, 0xffffff, 4, 5); GLOW.update(); const on = await __t.sampleRT(px, py, 12, 12);
+      out.push({ x, off, on });
+    }
+    GLOW.update();
+    return out;
+  });
+  for (const { x, off, on } of r) expect(lum(on), `street at x ${x} lit: ${on} vs ${off}`).toBeGreaterThan(lum(off) + 20);
+  expect(await wp.run(() => __t.pipelines()), 'lights coming and going compile nothing').toBe(p0);
 });

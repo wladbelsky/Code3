@@ -83,7 +83,7 @@ class Unit {
   get homeRem() { return this.state === 'returning' && this.way && this.way === this.firstWay ? this.waitS - this.way.s : Infinity; }
   take(z, out) {
     let h = ZONES[z]; if (h === this) return true;
-    if (!out && h && h.homeRem < Infinity && h.homeRem > Math.max(0, this.homeRem) + 5) h = null;   // (never from one rolling out or already parking)
+    if (!out && h && h.homeRem < Infinity && (h.homeRem > Math.max(0, this.homeRem) + 5 && !(this.wait === h && this.waitKind === 'move') || h.wait === this && h.waitKind === 'move')) h = null;   // (never from one rolling out or already parking; nor from one ahead it waits for — and one that waits for it, held up behind it, lets it have the zone: else both stand)
     const queued = !out && (UNITS.some(o => o !== this && o.zoneOut === z && o.wantOut) ||
       UNITS.some(o => o !== this && o !== ZONES[z] && o.zoneIn === z && o.homeRem < this.homeRem - 1 && o.homeRem > -10));
     if ((h && !(out && h.homeRem > 20 && h.homeRem < Infinity)) || queued)   /* (from one coming home only while it is still well short of its waiting point: past it, it would stop where it is — in a crossing) */ { if (!out) this.waitZone = z; return false; }

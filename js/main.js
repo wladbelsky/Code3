@@ -106,11 +106,24 @@ function init() {
   buildUI(); PERSIST.restore(); applySettings(); resize(); updateEnvironment(); updateLights();
   // three's own animation loop: it also advances the node frame (shadow maps and other per-frame nodes update once per frame)
   const start = () => { shadersReady = true; renderer.setAnimationLoop(frame); };
-  renderer.init().then(() => { GPU.webgpu = !!renderer.backend.isWebGPUBackend; return warmShaders(); }).then(start, e => {
+  renderer.init().then(() => { GPU.webgpu = !!renderer.backend.isWebGPUBackend; if (GPU.webgpu && QS.get('glow') !== '0' && PERF.flags.glow !== false) clusteredLights(); return warmShaders(); }).then(start, e => {
     console.error('renderer could not start', e); const s = document.querySelector('#splash .s'); if (s) s.textContent = 'NO WEBGPU / WEBGL 2 — CANNOT RENDER';
   });
 }
 const GPU = { webgpu: false };   // the backend WebGPURenderer ended up with (set once renderer.init() is done)
+/* WebGPU: clustered lighting (Forward+, tools/three-clustered.js). Point / spot lights without shadows are culled per
+   screen tile and depth slice on the GPU and are not part of the shader cache key, so they may come and go: the light
+   bars, the fires, the beat flashes and the street lamps (GLOW, effects.js), Air 1's searchlight dark and hidden by day.
+   LIGHTS_MAX is the ceiling of the cluster data: GLOW 96 + the searchlight. The wet road's film turns glossy (Phong):
+   the lights shine on it. The WebGL 2 fallback keeps the fixed light set (4 flash lights, the searchlight). Off: ?glow=0 or perfFlags({ glow: false }). */
+const LIGHTS_MAX = 128;
+function clusteredLights() {
+  renderer.lighting = new THREE.ClusteredLighting(LIGHTS_MAX, 32, 16, 32);   // 32 px tiles, 16 depth slices, ≤ 32 lights each
+  // the grid sized for the whole screen up front: a bigger canvas later would reallocate it, and that recompiles every lit material
+  const r = renderer.getPixelRatio();
+  renderer.lighting.getNode(scene).setSize(Math.max(innerWidth, screen.width) * r, Math.max(innerHeight, screen.height) * r);
+  GLOW.enable(scene, 96); FX.lights.toGlow(32); WEATHER.glossy();
+}
 /* Shader warm-up: compileAsync (async pipelines / KHR_parallel_shader_compile) instead of compiling on first sight, so
    nothing compiles later: on the first fire (the pools hidden till then), in the rain (the wet road's meshes), when a
    helicopter takes off. compile() only walks visible objects: everything hidden is shown during its synchronous part.
@@ -206,10 +219,23 @@ function updateLights() {
         s.holder.updateWorldMatrix(true, false); s.light.position.setFromMatrixPosition(s.holder.matrixWorld);
         s.light.target.position.set(0, 0, 10).applyMatrix4(s.holder.matrixWorld);
       } else I = 0;
-      s.light.intensity = I;
+      s.light.intensity = I; if (GLOW.cap) s.light.visible = I > 0;   // (WebGPU, clustered: a light may come and go)
     }
     if (s.cone) s.cone.material.userData.uOpacity.value = s.o.coneOpacity * on * (0.45 + 0.55 * ENV.night);
   }
+  if (GLOW.cap) glowLights(p);
+}
+/* WebGPU: what lights its surroundings (GLOW requests, every step): the flashing light bars (their lit side's colour, at the
+   roof bar; brighter on the beat), the routine vehicles' amber lights, the street lamps at night (a wet road shines more) */
+const _gl = new V3(), BAR_GLOW = { r: 0xff3020, b: 0x3060ff, a: 0xffa020, w: 0xffffff };
+function glowLights(p) {
+  const wet = 1 + 0.6 * ENV.wet, night = lerp(0.5, 1, ENV.night);
+  for (const u of MOVERS) if (u.lastFlash >= 0 && u.model.bars.length && u.model.group.visible) {
+    const seg = u.model.bars.find(b => b.ph === u.lastFlash);
+    GLOW.add(_gl.set(u.pos.x + Math.cos(u.yaw) * u.barX, 2.6, u.pos.z + Math.sin(u.yaw) * u.barX), BAR_GLOW[seg ? seg.col : 'r'] ?? 0xff3020, 1.3 * night * wet * (1 + 0.6 * p), 11);
+  }
+  for (const c of CIVS) if (c.bars.length && c.lastFlash >= 0 && c.model.group.visible) GLOW.add(_gl.set(c.pos.x, 3, c.pos.z), 0xffa020, 0.7 * night * wet, 8);
+  const L = ENV.lightsOn; if (L > 0.01) for (const [x, z] of CITY.pools) GLOW.add(_gl.set(x, 6.6, z), 0xffc070, 0.9 * L * wet, 15);
 }
 const shownInScene = o => { for (; o; o = o.parent) { if (!o.visible) return false; if (o === scene) return true; } return false; };
 
@@ -489,7 +515,7 @@ function perfReport(sec = 30) {
         const i = b.device && b.device.adapterInfo; return i ? [i.vendor, i.architecture, i.description].filter(Boolean).join(' ') : null; } catch (e) { return null; } })(),
       shadows: CFG.shadows, fpsLimit, size: `${renderer.domElement.width}x${renderer.domElement.height}`, pixelRatio: renderer.getPixelRatio(),
       night: +ENV.night.toFixed(2), wet: +ENV.wet.toFixed(2), load: +LOAD.level.toFixed(2), calls: DISPATCH.calls.filter(c => c.status !== 'closed').length,
-      cars: CIVS.filter(c => c.on).length, people: PEDS.n, frames: r.cpu.length,
+      cars: CIVS.filter(c => c.on).length, people: PEDS.n, glow: GLOW.used, frames: r.cpu.length,
       // simulated seconds per real second: 1 at any frame rate (below 1 only when frames take over 0.25 s, or paused)
       simRate: +((T - r.T0) / Math.max(1e-3, (performance.now() - r.t0) / 1000)).toFixed(3), fps: r.frame.length ? +(1000 / avg(r.frame)).toFixed(1) : 0,
       frameMs: avg(r.frame), frameMsP95: p95(r.frame), frameMsMax: mx(r.frame),
@@ -544,10 +570,11 @@ function step(dt) {
   FX.water.update(dt, null, camera);
   SCENES.update(dt);
   FX.scorch.update(dt);
-  FX.lights.update(dt, 0.6 + ENV.night * 0.8);
+  GLOW.boost = 0.6 + ENV.night * 0.8; FX.lights.update(dt, GLOW.boost);
   TERRAIN.update(dt);
   updateLights();
   musicLights();
+  GLOW.update();   // (after every emitter of this step)
 
   envTimer -= dt; if (envTimer <= 0) { envTimer = 2; updateEnvironment(); TRAFFIC.tidy(); }
   uiTimer -= dt; if (uiTimer <= 0) { uiTimer = 0.25; updateUI(); TERM.update(); }
