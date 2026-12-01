@@ -14,7 +14,7 @@ test('Air 1: spins up, orbits over the search with its light on the ground at ni
     const h = HELIS[0], g = h.goal, sl = h.model.sl, p = new THREE.Vector3(), d = new THREE.Vector3();
     h.model.group.updateMatrixWorld(); sl.holder.getWorldPosition(p); d.set(0, 0, 1).transformDirection(sl.holder.matrixWorld);
     const hit = p.clone().addScaledVector(d, -p.y / d.y);   // where the beam meets the ground
-    return { r: Math.hypot(h.pos.x - g.x, h.pos.z - g.z), y: h.pos.y, light: sl.enabled, cone: sl.cone.material.uniforms.uOpacity.value, off: Math.hypot(hit.x - g.x, hit.z - g.z) };
+    return { r: Math.hypot(h.pos.x - g.x, h.pos.z - g.z), y: h.pos.y, light: sl.enabled, cone: sl.cone.material.userData.uOpacity.value, off: Math.hypot(hit.x - g.x, hit.z - g.z) };
   });
   expect(o.r).toBeGreaterThan(28); expect(o.r).toBeLessThan(50);
   expect(o.y).toBeGreaterThan(38);

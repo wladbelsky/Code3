@@ -510,7 +510,7 @@ class Unit {
   }
   dispose() {
     scene.remove(this.model.group);
-    this.model.group.traverse(o => { if (o.isPoints) { const i = NAV_MATS.indexOf(o.material); if (i >= 0) NAV_MATS.splice(i, 1); } });
+    this.model.group.traverse(o => { if (o.isSprite) { const i = NAV_MATS.indexOf(o.material); if (i >= 0) NAV_MATS.splice(i, 1); } });
     disposeTree(this.model.group);
     if (this.home.bay) this.home.bay.unit = null; if (this.home.stall) this.home.stall.unit = null; if (this.hosp) this.hosp.unit = null; this.free();
   }
@@ -627,7 +627,10 @@ class Visitor extends Unit {
   /* on the road along way w, code 3 (false: its start is not clear) */
   enter(w, call, clear = 40) {
     const p = w.at(0, _ua);
-    if ([...MOVERS, ...CIVS].some(o => o !== this && o.model.group.visible && Math.hypot(o.pos.x - p.x, o.pos.z - p.z) < clear)) return false;
+    const all = [...MOVERS, ...CIVS].filter(o => o !== this && o.model.group.visible); if (all.some(o => Math.hypot(o.pos.x - p.x, o.pos.z - p.z) < clear)) return false;
+    // nobody on its way within its stopping distance either (it comes in at speed: a car crossing just ahead of where it
+    // starts could not be braked for — the pursuit's cruisers come in behind the suspect on purpose)
+    for (let s = 0, stop = (p.v * 0.8) ** 2 / 8 + 12; s <= stop; s += 4) { const q = w.at(s, _uc); if (all.some(o => o !== SUSPECT && Math.hypot(o.pos.x - q.x, o.pos.z - q.z) < 7 + o.v * 2.5)) return false; }   // (or about to be: a car moving off at a stop)
     this.state = 'responding'; this.lights = true; this.t = 0; this.call = call; this.latOff = 0; this.blockT = 0;
     this.model.group.visible = true; this.yaw = null; this.place(p.x, p.z, p.h, false); this.v = p.v * 0.8;
     this.go([{ way: w }]);

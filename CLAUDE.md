@@ -57,22 +57,44 @@ fictional (default FAIRHAVEN).
 | `tools/preview.spec.js` | renders image candidates (`powershell -ExecutionPolicy Bypass -File tools/test.ps1 -c tools/preview.config.js [-g gif]` → `test-results/gif-<seed>.gif` animated 256², scene only (a dusk house fire, the aerial up), + `-sheet.png` stills: the Workshop preview `preview.gif` from `project.json` — WE takes ≤ 256 px, < 1 MB (aim < 500 KB), encoded with the `gifenc` devDependency; `test-results/<scene>-<seed>.jpg` 1280x720 for each of `SCENES` (the walkers: `peds` / `pedtown` / `pednight`, `footchase`) (`-g "night,"` for one), `screenshots/<scene>.jpg` in README.md; copy the best over them). A scene whose moment never comes fails |
 | `tests/`, `playwright.config.js`, `package.json` | automated tests (Playwright Test) — see "Running & testing" (the walkers: `peds.spec.js`, `footchase.spec.js`); `tools/test.ps1` runs them in Docker, `.github/workflows/tests.yml` in CI |
 
-## three.js (`js/three.min.js`, `tools/build_three.*`)
+## three.js (`js/three.min.js`, `tools/build_three.*`; r187, `WebGPURenderer` with the r149 look)
 - r187 (`three` 0.187.0 in `package.json` devDependencies), bundled with esbuild 0.28.2 into an IIFE that sets the
-  global `THREE` (`tools/three-entry.js`: `export * from 'three'`). Rebuild: `bash tools/build_three.sh` (needs Node; or
-  `powershell -File tools/build_three.ps1`, in Docker). The banner carries the version; `repo.spec.js` checks it matches
-  `package.json`. Bump the cache-buster on `three.min.js` like every other script.
-- **The r149 look** (`core.js` top): `THREE.ColorManagement.enabled = false` (hex colours as they are), the renderer's
-  `outputColorSpace = LinearSRGBColorSpace`; point / spot lights fall off like the legacy lights (the patched
-  `getDistanceAttenuation` in `lights_pars_begin`); every light intensity is × `LIGHT_K` (π) where it is set.
-  Shadows: `PCFShadowMap` (PCFSoft is gone). Buffer updates: `clearUpdateRanges()` / `addUpdateRange(start, count)`.
-- **No shader compiles after the start**: `warmShaders()` (`main.js`) compiles every program the scene can need
-  (`compileAsync`, once per number of lit spot lights) before the loop starts; `shadersReady` / `shadersAll`.
-  Something with a new material or a new light count at runtime compiles a program mid-frame (a hitch): warm it there.
+  global `THREE` (`tools/three-entry.js`: `three/webgpu` — `WebGPURenderer` and the node materials — TSL as `THREE.TSL`,
+  `THREE.ClusteredLighting` from `tools/three-clustered.js` (the add-on, fixed for orthographic cameras) and
+  `THREE.bloom`). Rebuild: `bash tools/build_three.sh` (needs Node; or `powershell -File tools/build_three.ps1`, in
+  Docker). The banner carries the version; `repo.spec.js` checks it matches `package.json`. Bump the cache-buster on
+  `three.min.js` like every other script. Updating three: read the migration guide, re-check `three-clustered.js`.
+- **Renderer**: `THREE.WebGPURenderer` — WebGPU where the browser has it (Wallpaper Engine's CEF does), its WebGL 2
+  backend otherwise; `?gl=webgl2` forces the fallback. `renderer.init()` is async: `init()` builds the scene
+  synchronously (`ready`), the frame loop (`renderer.setAnimationLoop(frame)`) starts after `init()` + `warmShaders()`
+  (`shadersReady`); `GPU.webgpu` tells which backend it got. The loop must stay three's animation loop: it advances the
+  node frame (shadow maps update once per frame) and resets `renderer.info`.
+- **Materials**: built-in ones (`MeshPhong`, `MeshBasic`, `LineBasic`, …) are converted to node materials by three; custom
+  shading is TSL node materials, never `ShaderMaterial` / `onBeforeCompile` / `ShaderChunk` patches (the node renderer
+  ignores them): `SpriteFX` (one instanced `Sprite` with a `SpriteNodeMaterial` per pool), the nav lights / light-bar
+  glows and the snowflakes / leaves (`pointSprites`, `models.js`: WebGPU draws points 1 px wide only, so sized points
+  are instanced sprites with a `PointsNodeMaterial`; the positions in `sprite.userData.pos`), the searchlight beam
+  (`coneMaterial`, `MeshBasicNodeMaterial`, opacity uniform in `material.userData.uOpacity`).
+- **The r149 look** (`core.js` top + `init()`): `THREE.ColorManagement.enabled = false` (hex colours as they are — set
+  before any `THREE.Color` exists), `outputColorSpace = LinearSRGBColorSpace`, `toneMapping` none, and **every light
+  intensity is × `LIGHT_K`** (π) where it is set. Point / spot lights fall off physically (`1 / d^decay` × a window to
+  `distance`); r149's `(1 − d / D)^decay` is matched by `SPOT_FIT` (the searchlight, decay 0) and `FLASH_FIT` (the
+  flash lights, decay 1). Shadows: `PCFShadowMap`. Buffer updates: `clearUpdateRanges()` / `addUpdateRange()`.
+- **Shaders compile per set of lights (by object)**, and a render object keeps one pipeline only: when the set of
+  visible lights changes, every lit material recompiles (a hitch of seconds). **The light set never changes**: the sun,
+  the sky, the 4 `FlashLights` and Air 1's searchlight `SpotLight` — in the scene, not under the helicopter
+  (`makeSearchlight`), moved onto its holder in `updateLights`, zero intensity by day and while hidden. Never add /
+  remove / show / hide a light at runtime.
+- **No shader compiles after the start**: `warmShaders()` (`main.js`) compiles every pipeline the scene can need
+  (`renderer.compileAsync`, hidden objects shown for its synchronous part) before the loop starts (`shadersAll`); only
+  the shadow map's pipelines compile on the first frame, under the splash. Something with a new material at runtime
+  compiles mid-frame: create materials at build time.
+- **`renderer.info`**: `render.drawCalls` (main **and** shadow pass), `render.triangles`, `memory.programs`,
+  `memory.geometries` / `textures`; reset per frame by three's animation loop.
 
 ## Rules / conventions
 - **After changing any JS/CSS file, bump the cache-buster** `?v=N` on all `<script>`/`<link>` tags in
-  `index.html` (WE's CEF caches aggressively). Current: `v=35`.
+  `index.html` (WE's CEF caches aggressively). Current: `v=36`.
 - **New WE property**: add it to `project.json`, read it in `applyUserProperties` (`main.js`) into `CFG`,
   then run `python tools/gen_properties.py`. Property `order` decides the browser-drawer group
   (0–9 camera/time, 10–19 audio/calls, 20–29 terrain & season, 30–39 panel & terminal, 40–49 units, 50–59 town).
@@ -219,7 +241,7 @@ fictional (default FAIRHAVEN).
   `UPDATE_LINES` while working; after `dwell` the units are released one by one (the chief last); closed once all cleared.
   Police units on a fire / EMS call use the `pd` pools.
 - **Sites**: curbs (`site(kind, ax, at, a, side, name)`); `siteSlots` = curb places 15 m apart on the site's side, then
-  across the street (±8 × 15 m), none within 16 m of a crossing (a crash's wrecks are 11 / 17 m from it) or across a wide entrance (a `drive` wider than 6 m: the ER, the apron, the lot gate, the gas station); each unit takes the first place no other unit is headed for or still stands at (`freeSlot`: a closed call's unit may not have pulled away yet); units pull over 8 m after leaving the lane. Far (mutual aid): a
+  across the street (±10 × 15 m: a corner site near the gas station has few), none within 16 m of a crossing (a crash's wrecks are 11 / 17 m from it) or across a wide entrance (a `drive` wider than 6 m: the ER, the apron, the lot gate, the gas station); each unit takes the first place no other unit is headed for or still stands at (`freeSlot`: a closed call's unit may not have pulled away yet); units pull over 8 m after leaving the lane. Far (mutual aid): a
   street's end, the same for all of the call's units.
 - **Radio** (`RADIO.say(who, text, kind, prio)`): 'sys' CAD lines go straight to the log, the rest are queued one at a
   time (gap ~1.6 s + length), stale ones (> 45 s, prio 0) dropped. Every line through `radioLine` (tiers: routine /
@@ -324,12 +346,12 @@ fictional (default FAIRHAVEN).
   warning lights as `bars`): one of each in the pool, set out by the hour (the bus 7–8:45 and 14:30–16:30, the garbage
   truck 6:30–12, the van 8:30–18:30), across town (`throughWay`) with stops on the way (`spawnRoutine`: along a street, in
   town, clear of the boxes, `spacing` apart). At a stop it stands (`atStop`, `dwell`) with its lights on — the bus and the
-  truck in the lane (the traffic waits behind them), the van over at the curb (`aside`: cars ease round it, units pass
-  it). `trafficWanted` counts only the cars; none with `CFG.traffic` 0.
+  truck in the lane (the traffic waits behind them), the van over at the curb (`aside`: cars ease round it, units pass; its stops 6 m clear of a driveway, 14 m of a wide one —
+  a long unit swings out of the apron or the lot gate). `trafficWanted` counts only the cars; none with `CFG.traffic` 0.
 - **Headlight beams** (`BEAMS`): at night a soft oval on the road ahead of every car and unit with its lights on — one
   additive InstancedMesh, faded with `ENV.lightsOn`, updated in `TRAFFIC.update`.
 - The tests count cars let into a box without committing (`TRAFFIC.intruded`, must be 0) and watch `civStill` (a car
-  standing > 100 s) with the stuck detector.
+  standing > 120 s: two reds and a knot of units the safety net untangles) with the stuck detector.
 
 ## Weather (`WEATHER`, `js/terrain.js`; property `sky`, URL `?sky=`)
 - `sky`: `auto` (a roll every 15–40 min: mostly clear, rain 22 %, fog only 4–11 h) / `clear` / `rain` / `fog`. `WEATHER.rain` /
@@ -405,7 +427,7 @@ fictional (default FAIRHAVEN).
   one mesh for all 820 trees drew them all (and into the shadow map) for the ~20 on screen. A dynamic group that moves
   as a whole (a bay door) is merged on its own (`mergeStatic(door, [])`).
 - Budget (a busy night, 3 calls, full traffic, default zoom): ~350 draw calls (shadow pass included), ~290k triangles,
-  `step()` ≈ 0.1 ms. Measure with `renderer.info` (`autoReset = false`, `reset()`, one `__t.render()`).
+  `step()` ≈ 0.1 ms. Measure with `__t.render()` then `renderer.info.render.drawCalls` / `triangles` (`__t.render` resets the counters).
 - `THREE.MathUtils.generateUUID` uses `Math.random`: adding or removing objects shifts the seeded sequence, so the
   town and the preview scenes change with them (tests must not depend on a seed's exact layout).
 - Shared scratch vectors must not be passed into a function that also writes them. Top-level names are global across
@@ -426,7 +448,12 @@ fictional (default FAIRHAVEN).
   - The harness (`tests/support/harness.js`) boots the page deterministically: seeded `Math.random` (`SEED`), fixed
     date in UTC, no `requestAnimationFrame` (time only advances through `__t.sim(sec)` = `step(0.05)` per tick),
     `RT()` on simulated time, Wallpaper Engine mode (audio fed by `__t.sim(sec, { audio: true/false })`).
-  - `tests/support/inpage.js` (`window.__t`): `sim` runs `checkInvariants()` after every step; `sample` (pixels);
+  - The suite runs on the WebGL 2 backend (`?gl=webgl2`; `GL=webgpu` env or `boot({ gl: 'webgpu' })` leaves it out):
+    headless Chromium loses the WebGPU device as soon as a WebGPU canvas is presented, so `webgpu.spec.js` (SwiftShader's
+    WebGPU adapter) renders into a `RenderTarget` only and reads it back with `__t.sampleRT` (async).
+  - `tests/support/inpage.js` (`window.__t`): `sim` runs `checkInvariants()` after every step; `render` (one frame as
+    three's animation loop would: `renderer.info` reset, node frame); `sample` (pixels, copied from the canvas) /
+    `sampleRT`; `pipelines` (render pipelines created = compiles), `programs`, `drawCalls`, `glError`, `lit`;
     `geometries` (leak check); `props` (apply WE properties).
   - `checkInvariants` also flags a figure inside a moving civilian car / code-1 unit (see "Pedestrians").
   - `repo.spec.js` checks the cache-buster (all tags equal, matches "Current: `v=N`" here), the load order line above,

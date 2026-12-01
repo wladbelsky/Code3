@@ -84,7 +84,7 @@ class Civ {
     for (let s = 30; s < w.len - 30; s += 2) {
       const q = w.at(s, _tw);
       if (!inTown(q) || !alongStreet(q.x, q.z, q.h) || boxes.some(b => s > b.s0 - 18 - this.len / 2 && s < b.s1 + 14 + this.len / 2)) continue;
-      if (R.aside) { const rx = q.x - Math.sin(q.h) * 3.5, rz = q.z + Math.cos(q.h) * 3.5; if (CITY.drives.some(r => rx > r[0] - 6 && rx < r[2] + 6 && rz > r[1] - 6 && rz < r[3] + 6)) continue; }   // (not across a driveway: it pulls over there)
+      if (R.aside) { const rx = q.x - Math.sin(q.h) * 3.5, rz = q.z + Math.cos(q.h) * 3.5; const ew = Math.abs(Math.cos(q.h)) > 0.5; if (CITY.drives.some(r => { const m = (ew ? r[2] - r[0] : r[3] - r[1]) > 6 ? 14 : 6; return rx > r[0] - m && rx < r[2] + m && rz > r[1] - m && rz < r[3] + m; })) continue; }   // (not across a driveway: it pulls over there — 14 m clear of a wide one, the apron, the lot gate: a long unit swings out of it)
       if (!stops.length || s - stops[stops.length - 1] >= R.spacing) stops.push(s);
     }
     if (stops.length < R.min) return false;

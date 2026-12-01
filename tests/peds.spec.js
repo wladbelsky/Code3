@@ -145,7 +145,7 @@ test('a house fire shuts its sidewalk (nobody turns into it), onlookers watch it
       __t.sim(0.05);
       for (let i = 0; i < PEDS.n; i++) {
         const p = PEDS.list[i], pe = prev.get(p);
-        if (p.e && pe && pe.e !== p.e && (pe.st === 'walk' || pe.st === 'wait') && p.e.closed && !p.watch) into++;   // (from a corner onto a shut edge)
+        if (p.e && pe && pe.e !== p.e && pe.e !== p.e.rev && (pe.st === 'walk' || pe.st === 'wait') && p.e.closed && !p.watch) into++;   // (from a corner onto a shut edge — turning back on one is walking out of it)
         prev.set(p, { e: p.e, st: p.st });
         if (p.st === 'watch' && p.watch === E) { if (Math.hypot(p.x - E.ox, p.z - E.oz) < 13.9) near++; if (s % 20 === 0 && p.v < 0.05 && Math.abs(angleWrap(p.yaw - Math.atan2(E.cz - p.z, E.cx - p.x))) > 0.3 && p.t < 35) facing = false; }
       }
@@ -192,12 +192,12 @@ test('in the rain about 60 % open an umbrella (not the joggers), the arm up; not
     __t.sim(20); const was = PEDS.umb.visible;
     CFG.sky = 'rain'; let t = 0; while (WEATHER.rain < 0.5 && t < 400) { __t.sim(2); t += 2; }
     __t.sim(4);
-    const U = PEDS.umb; U.visible = false; __t.render(); __t.render(); const prog0 = renderer.info.programs.length;   // (raining, the umbrellas hidden: then shown)
-    renderer.info.autoReset = false; renderer.info.reset(); __t.render(); const dc0 = renderer.info.render.calls; U.visible = U.count > 0;
+    const U = PEDS.umb; U.visible = false; __t.render(); __t.render(); const prog0 = __t.pipelines();   // (raining, the umbrellas hidden: then shown)
+    __t.render(); const dc0 = __t.drawCalls(); U.visible = U.count > 0;
     const L = PEDS.list.slice(0, PEDS.n), out = L.filter(p => p.st !== 'in'), on = out.filter(p => p.uOn);
-    renderer.info.reset(); __t.render(); const dc1 = renderer.info.render.calls; renderer.info.autoReset = true;
+    __t.render(); const dc1 = __t.drawCalls();
     const A = PEDS.mesh.instanceMatrix.array, armUp = on.every(p => { const k = (p.i * 7 + 4) * 16; return A[k + 13] - p.y > 1.6 * p.h; });   // (the umbrella arm's middle above the shoulder)
-    return { was, count: PEDS.umb.count, on: on.length, out: out.filter(p => !p.jog).length, jog: on.filter(p => p.jog).length, prog: renderer.info.programs.length - prog0, dc: dc1 - dc0, armUp, rain: WEATHER.rain };
+    return { was, count: PEDS.umb.count, on: on.length, out: out.filter(p => !p.jog).length, jog: on.filter(p => p.jog).length, prog: __t.pipelines() - prog0, dc: dc1 - dc0, armUp, rain: WEATHER.rain };
   });
   expect(r.was).toBe(false);
   expect(r.count).toBe(r.on);

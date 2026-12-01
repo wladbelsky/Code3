@@ -68,11 +68,12 @@ function applySettings() {
 /* ---- init ---- */
 function init() {
   const canvas = document.getElementById('c');
-  renderer = new THREE.WebGLRenderer({ canvas, antialias: true, precision: 'highp', powerPreference: 'high-performance' });
+  // WebGPU where the browser has it, WebGL 2 otherwise (or with ?gl=webgl2): the same node materials either way
+  // (no powerPreference: Chrome ignores it on Windows — Wallpaper Engine's platform — and warns on every start)
+  renderer = new THREE.WebGPURenderer({ canvas, antialias: true, forceWebGL: QS.get('gl') === 'webgl2', trackTimestamp: PERF.timing });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
   renderer.outputColorSpace = THREE.LinearSRGBColorSpace;   // the r149 look (see core.js)
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;            // (soft since r182; r149's PCFSoft is gone)
-  PERF.init();
   scene = new THREE.Scene(); scene.fog = new THREE.Fog(0x9fc0da, 300, 900);
   camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 1200);
 
@@ -103,30 +104,27 @@ function init() {
   buildUnits(); buildHelis(); buildTraffic(); PEDS.build(); WEATHER.build();
   TERM.build();
   buildUI(); PERSIST.restore(); applySettings(); resize(); updateEnvironment(); updateLights();
-  const start = () => { shadersReady = true; requestAnimationFrame(frame); };
-  warmShaders().then(start, start);
+  // three's own animation loop: it also advances the node frame (shadow maps and other per-frame nodes update once per frame)
+  const start = () => { shadersReady = true; renderer.setAnimationLoop(frame); };
+  renderer.init().then(() => { GPU.webgpu = !!renderer.backend.isWebGPUBackend; return warmShaders(); }).then(start, e => {
+    console.error('renderer could not start', e); const s = document.querySelector('#splash .s'); if (s) s.textContent = 'NO WEBGPU / WEBGL 2 — CANNOT RENDER';
+  });
 }
-/* Shader warm-up: compileAsync (KHR_parallel_shader_compile) instead of compiling on first sight, so nothing compiles
-   later: at dusk (Air 1's searchlight on), on the first fire (the pools hidden till then), in the rain (the wet road's
-   meshes). compile() only walks visible objects: everything hidden is shown during its synchronous part. Programs
-   depend on the number of visible spot lights (Air 1's, at night): one pass per count. The frame loop starts once the
-   current count is ready; the other follows in the background (shadersAll). */
+const GPU = { webgpu: false };   // the backend WebGPURenderer ended up with (set once renderer.init() is done)
+/* Shader warm-up: compileAsync (async pipelines / KHR_parallel_shader_compile) instead of compiling on first sight, so
+   nothing compiles later: on the first fire (the pools hidden till then), in the rain (the wet road's meshes), when a
+   helicopter takes off. compile() only walks visible objects: everything hidden is shown during its synchronous part.
+   Node materials compile per set of lights (by object), and a render object keeps one pipeline only: the set never
+   changes (the searchlight stays in the scene at zero intensity by day, the flash lights are a pool), or dusk would
+   recompile the whole scene. Only the shadow map's pipelines compile on the first frame (compileAsync leaves them out),
+   under the splash. The frame loop starts once it is done (T stands still until then, and so does the splash). */
 let shadersReady = false, shadersAll = false;
-function warmShaders() {
-  const hidden = [], spots = [];
-  scene.traverse(o => { if (o.isSpotLight) spots.push(o); else if (!o.visible) hidden.push(o); });
-  const shown = l => { for (let q = l; q; q = q.parent) if (!q.visible) return false; return true; };
-  const vis = spots.map(l => l.visible);
-  const show = n => { hidden.forEach(o => { o.visible = true; }); spots.forEach((l, i) => { l.visible = i < n; }); };
-  const back = () => { hidden.forEach(o => { o.visible = false; }); spots.forEach((l, i) => { l.visible = vis[i]; }); };
-  const pass = n => {   // (compileAsync leaves out the shadow pass's depth programs: one render once the rest is ready builds them)
-    show(n); let p; try { p = renderer.compileAsync(scene, camera); } finally { back(); }
-    return p.then(() => { show(n); try { renderer.shadowMap.needsUpdate = true; renderer.render(scene, camera); } finally { back(); } });
-  };
-  const now = spots.filter(shown).length, counts = []; for (let n = 0; n <= spots.length; n++) if (n !== now) counts.push(n);
-  const fail = e => { console.warn('shader warm-up failed', e); };
-  let first; try { first = pass(now); } catch (e) { fail(e); first = Promise.resolve(); }
-  return first.then(() => { counts.reduce((p, n) => p.then(() => pass(n)), Promise.resolve()).catch(fail).then(() => { shadersAll = true; }); });
+async function warmShaders() {
+  const hidden = []; scene.traverse(o => { if (!o.visible) hidden.push(o); });
+  const show = () => hidden.forEach(o => { o.visible = true; }), back = () => hidden.forEach(o => { o.visible = false; });
+  show(); let p; try { p = renderer.compileAsync(scene, camera); } finally { back(); }
+  await p.catch(e => { console.warn('shader warm-up failed', e); });
+  shadersAll = true;
 }
 
 /* ---- camera: orthographic, isometric; 1 unit = 1 m, ~125 m of screen height at 100 % ---- */
@@ -202,10 +200,18 @@ function updateLights() {
   }
   for (const s of SEARCHLIGHTS) {
     const on = ENV.lightsOn * s.enabled;
-    if (s.light) { s.light.intensity = s.o.intensity * on * LIGHT_K; s.light.visible = ENV.lightsOn > 0; }
-    if (s.cone) s.cone.material.uniforms.uOpacity.value = s.o.coneOpacity * on * (0.45 + 0.55 * ENV.night);
+    if (s.light) {   // (always in the scene: dark by day and while its helicopter is hidden — makeSearchlight)
+      let I = s.o.intensity * on * LIGHT_K * SPOT_FIT;
+      if (I > 0 && shownInScene(s.holder)) {
+        s.holder.updateWorldMatrix(true, false); s.light.position.setFromMatrixPosition(s.holder.matrixWorld);
+        s.light.target.position.set(0, 0, 10).applyMatrix4(s.holder.matrixWorld);
+      } else I = 0;
+      s.light.intensity = I;
+    }
+    if (s.cone) s.cone.material.userData.uOpacity.value = s.o.coneOpacity * on * (0.45 + 0.55 * ENV.night);
   }
 }
+const shownInScene = o => { for (; o; o = o.parent) { if (!o.visible) return false; if (o === scene) return true; } return false; };
 
 /* ---- audio → the call load ----
    The music doesn't start a fight here: it is how busy the town is. LOAD.level (0..1) climbs while sound plays (faster
@@ -435,7 +441,6 @@ function beatUI() {
 /* ---- main loop ---- */
 let frameDue = 0;
 function frame(ms) {
-  requestAnimationFrame(frame);
   if (paused) { lastMs = ms; return; }
   if (fpsLimit > 0) {
     if (ms < frameDue - 2) return;
@@ -445,40 +450,30 @@ function frame(ms) {
   const el = clamp((ms - lastMs) / 1000, 0, 0.25); lastMs = ms;
   const n = Math.max(1, Math.ceil(el / 0.05)), dt = el / n;
   const t0 = PERF.recs.length ? performance.now() : 0;
-  if (PERF.gl && PERF.recs.length) PERF.gpuBegin();
   for (let i = 0; i < n * TIME_SCALE; i++) step(dt);
   if (CFG.shadows) fitShadow();
   renderer.render(scene, camera);
-  if (PERF.recs.length) { PERF.gpuEnd(); PERF.sample(ms, performance.now() - t0); }
+  if (PERF.recs.length) PERF.sample(ms, performance.now() - t0);
+  if (PERF.timing && ms - PERF.tsT > 500) { PERF.tsT = ms; renderer.resolveTimestampsAsync(THREE.TimestampQuery.RENDER).then(v => { if (v != null) PERF.gpuMs = v; }, () => {}); }
 }
 /* ---- performance report on a real GPU. In Wallpaper Engine: Settings → General → "CEF devtools port" (e.g. 8080),
    open http://localhost:8080 in Chrome, pick the wallpaper, then in its console:
-     perfFlags({ gputime: true })   — once: GPU time per frame (WebGL 2: EXT_disjoint_timer_query_webgl2), needs a reload (F5)
+     perfFlags({ gputime: true })   — once: GPU time per frame (timestamp queries; WebGL 2: EXT_disjoint_timer_query_webgl2), needs a reload (F5)
      perfReport(60)                 — measures 60 s and logs a summary (frame times, CPU, GPU, draw calls, triangles…)
      perfFlags({})                  — back to normal
    The flags live in localStorage (`code3-perf`; WE passes no URL parameters); ?gputime=1 does the same in a browser. ---- */
-const PERF = { recs: [], gl: null, ext: null, q: [], gpuMs: 0,
+const PERF = { recs: [], gpuMs: 0, tsT: 0,
   flags: (() => { try { return JSON.parse(localStorage.getItem('code3-perf') || '{}') || {}; } catch (e) { return {}; } })(),
-  init() {   // (GPU timing only when asked: the queries are cheap, but some drivers stall on them)
-    if (!(QS.get('gputime') === '1' || this.flags.gputime === true)) return;
-    const gl = renderer.getContext(), ext = gl.getExtension('EXT_disjoint_timer_query_webgl2'); if (ext) { this.gl = gl; this.ext = ext; }
-  },
-  gpuBegin() { if (this.q.length > 4) return; const q = this.gl.createQuery(); this.gl.beginQuery(this.ext.TIME_ELAPSED_EXT, q); this.cur = q; },
-  gpuEnd() {
-    const gl = this.gl; if (!gl) return;
-    if (this.cur) { gl.endQuery(this.ext.TIME_ELAPSED_EXT); this.q.push(this.cur); this.cur = null; }
-    while (this.q.length && gl.getQueryParameter(this.q[0], gl.QUERY_RESULT_AVAILABLE)) {   // (results come a frame or two later)
-      const q = this.q.shift(); if (!gl.getParameter(this.ext.GPU_DISJOINT_EXT)) this.gpuMs = gl.getQueryParameter(q, gl.QUERY_RESULT) / 1e6; gl.deleteQuery(q);
-    }
-  },
   sample(ms, cpu) {   // into every report running (each perfReport() call has its own record)
     const i = renderer.info.render;
     for (const r of this.recs) {
       if (r.last) r.frame.push(ms - r.last); r.last = ms;
-      r.cpu.push(cpu); r.calls.push(i.calls); r.tris.push(i.triangles); if (this.gl) r.gpu.push(this.gpuMs);
+      r.cpu.push(cpu); r.calls.push(i.drawCalls); r.tris.push(i.triangles); if (this.timing) r.gpu.push(this.gpuMs);
     }
   }
 };
+// GPU timing only when asked (timestamp queries: WebGPU's, or EXT_disjoint_timer_query_webgl2 on the WebGL 2 backend)
+PERF.timing = QS.get('gputime') === '1' || PERF.flags.gputime === true;
 function perfFlags(f) { try { localStorage.setItem('code3-perf', JSON.stringify(f || {})); } catch (e) { return 'localStorage unavailable'; } return 'saved — reload to apply: ' + JSON.stringify(f || {}); }
 function perfReport(sec = 30) {
   const r = { frame: [], cpu: [], gpu: [], calls: [], tris: [], last: 0, T0: T, t0: performance.now() }; PERF.recs.push(r);
@@ -489,7 +484,9 @@ function perfReport(sec = 30) {
     const p95 = a => a.length ? +[...a].sort((x, y) => x - y)[Math.floor(a.length * 0.95)].toFixed(2) : null;
     const mx = a => a.length ? +Math.max(...a).toFixed(1) : null;
     const out = {
-      three: 'r' + THREE.REVISION, backend: 'WebGL 2', gpu: (() => { try { const gl = renderer.getContext(), d = gl.getExtension('WEBGL_debug_renderer_info'); return d ? gl.getParameter(d.UNMASKED_RENDERER_WEBGL) : null; } catch (e) { return null; } })(),
+      three: 'r' + THREE.REVISION, backend: GPU.webgpu ? 'WebGPU' : 'WebGL 2', gpu: (() => { try {
+        const b = renderer.backend, gl = b.gl; if (gl) { const d = gl.getExtension('WEBGL_debug_renderer_info'); return d ? gl.getParameter(d.UNMASKED_RENDERER_WEBGL) : null; }
+        const i = b.device && b.device.adapterInfo; return i ? [i.vendor, i.architecture, i.description].filter(Boolean).join(' ') : null; } catch (e) { return null; } })(),
       shadows: CFG.shadows, fpsLimit, size: `${renderer.domElement.width}x${renderer.domElement.height}`, pixelRatio: renderer.getPixelRatio(),
       night: +ENV.night.toFixed(2), wet: +ENV.wet.toFixed(2), load: +LOAD.level.toFixed(2), calls: DISPATCH.calls.filter(c => c.status !== 'closed').length,
       cars: CIVS.filter(c => c.on).length, people: PEDS.n, frames: r.cpu.length,
@@ -498,9 +495,9 @@ function perfReport(sec = 30) {
       frameMs: avg(r.frame), frameMsP95: p95(r.frame), frameMsMax: mx(r.frame),
       hitches: r.frame.filter(t => t > 33.4).length,   // frames longer than two vsyncs: visible stutter
       cpuMs: avg(r.cpu), cpuMsP95: p95(r.cpu), cpuMsMax: mx(r.cpu),   // (the steps and the render call — the CPU side of a frame)
-      gpuMs: PERF.gl ? avg(r.gpu) : PERF.flags.gputime || QS.get('gputime') === '1' ? 'no EXT_disjoint_timer_query_webgl2' : 'perfFlags({ gputime: true }) + reload',
+      gpuMs: PERF.timing ? avg(r.gpu) : 'perfFlags({ gputime: true }) + reload',
       drawCalls: avg(r.calls), triangles: Math.round(avg(r.tris) || 0),
-      programs: renderer.info.programs.length, geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures
+      programs: renderer.info.memory.programs, geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures
     };
     console.log('perfReport ' + JSON.stringify(out)); res(out);
   }, sec * 1000));

@@ -26,13 +26,15 @@ From source:
 
 ## Performance
 
-Light on purpose: the town is a few hundred draw calls, the simulation a fraction of a millisecond a frame. To go
+Light on purpose: the town is a few hundred draw calls, the simulation a fraction of a millisecond a frame. It draws
+with WebGPU (three.js r187) where the browser has it — Wallpaper Engine's does — and falls back to WebGL 2 otherwise. To go
 lighter still: lower the **FPS limit** in Wallpaper Engine's settings (30 is plenty), turn **Shadows** off, lower
 **Civilian traffic**. Wallpaper Engine pauses it under fullscreen apps by default.
 
 To measure it on your machine: in Wallpaper Engine set Settings → General → **CEF devtools port** (e.g. 8080), open
 `http://localhost:8080` in Chrome, pick the wallpaper and type `perfReport(60)` in its console — after a minute it logs
-the frame time (average, 95th percentile, worst, stutters), the CPU time per frame, draw calls and triangles.
+the backend (WebGPU / WebGL 2), the frame time (average, 95th percentile, worst, stutters), the CPU time per frame,
+draw calls and triangles.
 `perfFlags({ gputime: true })` and a reload (F5 in the devtools) add the GPU time; `perfFlags({})` turns it off again.
 
 ## The town
@@ -168,7 +170,7 @@ keeps only the light bars swapping on the beat).
 
 Serve the folder (`python -m http.server 8766`) and open `http://localhost:8766/`. The ⚙ Settings drawer mirrors the
 wallpaper properties and has a demo beat and an audio-file player. URL parameters: `?hour=22`, `?zoom=150`,
-`?season=winter`, `?demo=1`, `?ts=4` (time scale).
+`?season=winter`, `?demo=1`, `?ts=4` (time scale), `?gl=webgl2` (the WebGL 2 fallback instead of WebGPU).
 
 ## Tests
 

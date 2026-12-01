@@ -1,17 +1,14 @@
 'use strict';
 /* ===== Shared utils, settings, ground & seasons, sun position, textures ===== */
-/* three.js r187 with the r149 look (see CLAUDE.md, "three.js"): hex colours are used as they are (no sRGB → linear
-   conversion; must be set before any THREE.Color exists), point / spot lights fall off like r149's legacy lights,
-   (1 − d / distance)^decay, and every light intensity is × LIGHT_K where it is set (legacy lights were × π inside three). */
+/* three.js r187, WebGPURenderer (see CLAUDE.md, "three.js"): hex colours are used as they are (no sRGB → linear
+   conversion; must be set before any THREE.Color exists, the r149 look), and every light intensity is × LIGHT_K where it
+   is set (r149's legacy lights were × π inside three; the node lights are physical). */
 THREE.ColorManagement.enabled = false;
-const LEGACY_FALLOFF = /float getDistanceAttenuation\([^)]*\) \{[\s\S]*?return distanceFalloff;\s*\}/;
-if (!LEGACY_FALLOFF.test(THREE.ShaderChunk.lights_pars_begin)) console.error('three.js: getDistanceAttenuation not found, lights fall off physically');
-THREE.ShaderChunk.lights_pars_begin = THREE.ShaderChunk.lights_pars_begin.replace(LEGACY_FALLOFF,
-  `float getDistanceAttenuation( const in float lightDistance, const in float cutoffDistance, const in float decayExponent ) {
-  if ( cutoffDistance > 0.0 && decayExponent > 0.0 ) return pow( saturate( - lightDistance / cutoffDistance + 1.0 ), decayExponent );
-  return 1.0;
-}`);
 const LIGHT_K = Math.PI;
+/* r149's point / spot lights faded linearly to their `distance` D, (1 − d / D)^decay; the node lights are physical,
+   1 / d^decay times a window that closes at D. Fitted over the range in use (0.3–0.9 D): searchlights decay 0 × SPOT_FIT
+   (was decay 1), flashes decay 1 × FLASH_FIT · D (was decay 2; a little hotter near the flash). */
+const SPOT_FIT = 0.6, FLASH_FIT = 0.142;
 const TAU = Math.PI * 2;
 const V3 = THREE.Vector3;
 const DEG = Math.PI / 180;

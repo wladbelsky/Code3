@@ -44,43 +44,26 @@ class Tracers {
   }
 }
 
-/* Camera-facing particles (flashes / smoke): the whole pool is one instanced draw call instead of a
-   THREE.Sprite per particle. Same look as SpriteMaterial (quad of `scale` world units rotated in screen
-   space, color × texture, alpha = opacity, scene fog). Normal-blended pools are sorted back to front
-   on the CPU, exactly like three.js sorted the individual sprites.                                   */
-const SPRITE_VS = `attribute vec3 iPos; attribute vec4 iCol; attribute vec2 iSR;
-  varying vec2 vUv; varying vec4 vCol;
-  #include <fog_pars_vertex>
-  void main() {
-    vUv = uv; vCol = iCol;
-    vec4 mvPosition = modelViewMatrix * vec4(iPos, 1.0);
-    vec2 q = position.xy * iSR.x; float c = cos(iSR.y), s = sin(iSR.y);
-    mvPosition.xy += vec2(c * q.x - s * q.y, s * q.x + c * q.y);
-    gl_Position = projectionMatrix * mvPosition;
-    #include <fog_vertex>
-  }`;
-const SPRITE_FS = `uniform sampler2D map; varying vec2 vUv; varying vec4 vCol;
-  #include <fog_pars_fragment>
-  void main() {
-    gl_FragColor = vCol * texture2D(map, vUv);
-    #include <fog_fragment>
-  }`;
+/* Camera-facing particles (flashes / smoke): the whole pool is one instanced sprite (Sprite.count instances) instead of
+   a THREE.Sprite per particle. Same look as SpriteMaterial (quad of `scale` world units rotated in screen space,
+   color × texture, alpha = opacity, scene fog). Normal-blended pools are sorted back to front on the CPU, exactly like
+   three.js sorted the individual sprites.                                                                          */
 const _sfxFwd = new V3(), farFirst = (a, b) => b.depth - a.depth;
 class SpriteFX {
   constructor(scene, tex, blending, n, fog) {
     this.n = n; this.sorted = blending !== THREE.AdditiveBlending;   // additive blending is order independent
     this.items = []; this.live = [];
     for (let i = 0; i < n; i++) this.items.push({ on: false, p: new V3(), v: new V3(), col: new THREE.Color(), rot: 0, life: 0, max: 1, s0: 1, s1: 1, a0: 1, drag: 0, rise: 0, sc: 1, a: 0, depth: 0 });
-    const quad = new THREE.PlaneGeometry(1, 1), geo = new THREE.InstancedBufferGeometry();
-    geo.index = quad.index; geo.setAttribute('position', quad.attributes.position); geo.setAttribute('uv', quad.attributes.uv);
-    const attr = (k, size) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(n * size), size).setUsage(THREE.DynamicDrawUsage); geo.setAttribute(k, a); return a; };
-    this.aPos = attr('iPos', 3); this.aCol = attr('iCol', 4); this.aSR = attr('iSR', 2); this.attrs = [this.aPos, this.aCol, this.aSR];
-    geo.instanceCount = 0;
-    const uniforms = THREE.UniformsUtils.merge([THREE.UniformsLib.fog]); uniforms.map = { value: tex };
-    const mat = new THREE.ShaderMaterial({ uniforms, vertexShader: SPRITE_VS, fragmentShader: SPRITE_FS, blending, transparent: true, depthWrite: false, fog: !!fog });
-    this.mesh = new THREE.Mesh(geo, mat); this.mesh.frustumCulled = false; this.mesh.visible = false;
+    const attr = size => new THREE.InstancedBufferAttribute(new Float32Array(n * size), size).setUsage(THREE.DynamicDrawUsage);
+    this.aPos = attr(3); this.aCol = attr(4); this.aSR = attr(2); this.attrs = [this.aPos, this.aCol, this.aSR];
+    const { instancedBufferAttribute, texture } = THREE.TSL, sr = instancedBufferAttribute(this.aSR);
+    const mat = new THREE.SpriteNodeMaterial({ blending, transparent: true, depthWrite: false, fog: !!fog });
+    mat.positionNode = instancedBufferAttribute(this.aPos);
+    mat.colorNode = texture(tex).mul(instancedBufferAttribute(this.aCol));
+    mat.scaleNode = sr.x; mat.rotationNode = sr.y;
+    this.mesh = new THREE.Sprite(mat); this.mesh.count = 1; this.mesh.frustumCulled = false; this.mesh.visible = false;
     this.mesh.renderOrder = blending === THREE.AdditiveBlending ? 7 : 3; scene.add(this.mesh);
-    this.geo = geo; this.next = 0;
+    this.next = 0;
   }
   spawn(p, o) {
     const it = this.items[this.next]; this.next = (this.next + 1) % this.n;
@@ -119,7 +102,7 @@ class SpriteFX {
       S[i * 2] = it.sc; S[i * 2 + 1] = it.rot;
     }
     if (live.length) for (const a of this.attrs) { a.needsUpdate = true; a.clearUpdateRanges(); a.addUpdateRange(0, live.length * a.itemSize); }   // upload only the live part
-    this.geo.instanceCount = live.length; this.mesh.visible = live.length > 0;
+    this.mesh.count = Math.max(1, live.length); this.mesh.visible = live.length > 0;
   }
 }
 
@@ -201,7 +184,8 @@ class Scorch {
 class FlashLights {
   constructor(scene, n) {
     this.items = [];
-    for (let i = 0; i < n; i++) { const l = new THREE.PointLight(0xffb060, 0, 22, 2); scene.add(l); this.items.push({ l, t: 0, max: 0.1, I: 0 }); }
+    for (let i = 0; i < n; i++) { const l = new THREE.PointLight(0xffb060, 0, 22, 1); scene.add(l); this.items.push({ l, t: 0, max: 0.1, I: 0 }); }
+    this.k = LIGHT_K * FLASH_FIT * 22;   // decay 1, fitted to r149's (1 − d / 22)² (core.js)
     this.next = 0;
   }
   flash(p, I, dur, col) {   // (col: a colour for this flash, else the warm default)
@@ -209,6 +193,6 @@ class FlashLights {
     it.l.position.copy(p); it.t = it.max = dur; it.I = I; it.l.color.setHex(col ?? 0xffb060);
   }
   update(dt, nightBoost) {
-    for (const it of this.items) { it.t = Math.max(0, it.t - dt); it.l.intensity = it.t > 0 ? it.I * (it.t / it.max) * nightBoost * LIGHT_K : 0; }
+    for (const it of this.items) { it.t = Math.max(0, it.t - dt); it.l.intensity = it.t > 0 ? it.I * (it.t / it.max) * nightBoost * this.k : 0; }
   }
 }

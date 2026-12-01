@@ -392,6 +392,7 @@ const PEDS = {
           if (best) { this.enter(p, best); return yt; } } }
         if (this.canCross(p, p.nx)) { const x = p.nx; this.enter(p, x); p.oOv = clamp(p.o, -1.2, 1.2); p.ovT = x.len / p.v0; }   // (over in the line it stood in: the group does not close up)
         else if (p.t > p.pat) { const nx = this.next(p, e, true); p.t = 0; if (nx.kind === 'cross') p.nx = nx; else this.enter(p, nx); }   // (tired of waiting: another way)
+        e = p.e;   // (entered another edge: placed on it below — on the old one's line it jumped by that edge's length)
       }
     } else if (p.st === 'pause') { if ((p.t -= dt) <= 0) p.st = 'walk'; }
     else {
@@ -495,11 +496,11 @@ const PEDS = {
       for (const p of this.road) {
         const dx = p.x - o.pos.x, dz = p.z - o.pos.z, al = dx * c + dz * sn; if (Math.abs(dx) > o.len + 6 || Math.abs(dz) > o.len + 6) continue;
         if (al > o.len / 2 - 3 && al < o.len / 2 + 1.5 && Math.abs(-dx * sn + dz * c) < o.wid / 2 + 1.2) return 0;
-        if (Math.abs(al) < o.len / 2 + 0.5 && Math.abs(-dx * sn + dz * c) < o.wid / 2 + 0.5) return 0;   // (nor with someone at its side: they go by it)
+        if (Math.abs(al) < o.len / 2 + 0.5 && Math.abs(-dx * sn + dz * c) < o.wid / 2 + 0.5 && !(p.st === 'wait' && p.v < 0.2)) return 0;   // (nor with someone at its side: they go by it — not one standing at a corner, waiting for it to go)
         if (turn && al < 0 && al > -o.len / 2 - 0.6 && Math.abs(-dx * sn + dz * c) < o.wid / 2 + 1.6) return 0;   // (nor a long one turning with someone by its tail)
-        for (let i = i0; i < w.n && w.S[i] <= w.s + o.len / 2 + 2.5; i++) if (w.S[i] >= w.s + o.len / 2 - 1.5 && Math.hypot(w.X[i] - p.x, w.Z[i] - p.z) < hw) return 0;   // (nor where its nose turns to in the next metres)
+        for (let i = i0; i < w.n && w.S[i] <= w.s + o.len / 2 + 2.5 + v * v / 3; i++) if (w.S[i] >= w.s + o.len / 2 - 1.5 && Math.hypot(w.X[i] - p.x, w.Z[i] - p.z) < hw) return 0;   // (nor where its nose turns to in the next metres — more of them the faster it goes)
       }
-      return 99;
+      return 3;   // (creeping: on at a walking-plus pace, not up to speed through them)
     }
     const reach = o.len / 2 + v * v / 5 + 5, R = reach + 4, hw = o.wid / 2 + 0.9 + (o.len > 7 ? 0.7 : 0), hw2 = hw * hw, from = w.s + o.len / 2 - 0.4;   // (a long one sweeps wider in a turn)
     const c = Math.cos(o.pos.h), sn = Math.sin(o.pos.h);
