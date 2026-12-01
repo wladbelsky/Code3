@@ -30,6 +30,11 @@ Light on purpose: the town is a few hundred draw calls, the simulation a fractio
 lighter still: lower the **FPS limit** in Wallpaper Engine's settings (30 is plenty), turn **Shadows** off, lower
 **Civilian traffic**. Wallpaper Engine pauses it under fullscreen apps by default.
 
+To measure it on your machine: in Wallpaper Engine set Settings → General → **CEF devtools port** (e.g. 8080), open
+`http://localhost:8080` in Chrome, pick the wallpaper and type `perfReport(60)` in its console — after a minute it logs
+the frame time (average, 95th percentile, worst, stutters), the CPU time per frame, draw calls and triangles.
+`perfFlags({ gputime: true })` and a reload (F5 in the devtools) add the GPU time; `perfFlags({})` turns it off again.
+
 ## The town
 
 - **The public safety center** in the middle: a fire station with six drive-through bays and roll-up doors

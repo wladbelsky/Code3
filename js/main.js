@@ -71,6 +71,7 @@ function init() {
   renderer = new THREE.WebGLRenderer({ canvas, antialias: true, precision: 'highp', powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  PERF.init();
   scene = new THREE.Scene(); scene.fog = new THREE.Fog(0x9fc0da, 300, 900);
   camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 1200);
 
@@ -419,9 +420,66 @@ function frame(ms) {
   // simulate the real elapsed time in sub-steps of at most 50 ms: low FPS limits don't slow the world down
   const el = clamp((ms - lastMs) / 1000, 0, 0.25); lastMs = ms;
   const n = Math.max(1, Math.ceil(el / 0.05)), dt = el / n;
+  const t0 = PERF.recs.length ? performance.now() : 0;
+  if (PERF.gl && PERF.recs.length) PERF.gpuBegin();
   for (let i = 0; i < n * TIME_SCALE; i++) step(dt);
   if (CFG.shadows) fitShadow();
   renderer.render(scene, camera);
+  if (PERF.recs.length) { PERF.gpuEnd(); PERF.sample(ms, performance.now() - t0); }
+}
+/* ---- performance report on a real GPU. In Wallpaper Engine: Settings → General → "CEF devtools port" (e.g. 8080),
+   open http://localhost:8080 in Chrome, pick the wallpaper, then in its console:
+     perfFlags({ gputime: true })   — once: GPU time per frame (WebGL 2: EXT_disjoint_timer_query_webgl2), needs a reload (F5)
+     perfReport(60)                 — measures 60 s and logs a summary (frame times, CPU, GPU, draw calls, triangles…)
+     perfFlags({})                  — back to normal
+   The flags live in localStorage (`code3-perf`; WE passes no URL parameters); ?gputime=1 does the same in a browser. ---- */
+const PERF = { recs: [], gl: null, ext: null, q: [], gpuMs: 0,
+  flags: (() => { try { return JSON.parse(localStorage.getItem('code3-perf') || '{}') || {}; } catch (e) { return {}; } })(),
+  init() {   // (GPU timing only when asked: the queries are cheap, but some drivers stall on them)
+    if (!(QS.get('gputime') === '1' || this.flags.gputime === true)) return;
+    const gl = renderer.getContext(), ext = gl.getExtension('EXT_disjoint_timer_query_webgl2'); if (ext) { this.gl = gl; this.ext = ext; }
+  },
+  gpuBegin() { if (this.q.length > 4) return; const q = this.gl.createQuery(); this.gl.beginQuery(this.ext.TIME_ELAPSED_EXT, q); this.cur = q; },
+  gpuEnd() {
+    const gl = this.gl; if (!gl) return;
+    if (this.cur) { gl.endQuery(this.ext.TIME_ELAPSED_EXT); this.q.push(this.cur); this.cur = null; }
+    while (this.q.length && gl.getQueryParameter(this.q[0], gl.QUERY_RESULT_AVAILABLE)) {   // (results come a frame or two later)
+      const q = this.q.shift(); if (!gl.getParameter(this.ext.GPU_DISJOINT_EXT)) this.gpuMs = gl.getQueryParameter(q, gl.QUERY_RESULT) / 1e6; gl.deleteQuery(q);
+    }
+  },
+  sample(ms, cpu) {   // into every report running (each perfReport() call has its own record)
+    const i = renderer.info.render;
+    for (const r of this.recs) {
+      if (r.last) r.frame.push(ms - r.last); r.last = ms;
+      r.cpu.push(cpu); r.calls.push(i.calls); r.tris.push(i.triangles); if (this.gl) r.gpu.push(this.gpuMs);
+    }
+  }
+};
+function perfFlags(f) { try { localStorage.setItem('code3-perf', JSON.stringify(f || {})); } catch (e) { return 'localStorage unavailable'; } return 'saved — reload to apply: ' + JSON.stringify(f || {}); }
+function perfReport(sec = 30) {
+  const r = { frame: [], cpu: [], gpu: [], calls: [], tris: [], last: 0, T0: T, t0: performance.now() }; PERF.recs.push(r);
+  console.log(`perfReport: measuring ${sec} s…`);
+  return new Promise(res => setTimeout(() => {
+    PERF.recs.splice(PERF.recs.indexOf(r), 1);
+    const avg = a => a.length ? +(a.reduce((x, y) => x + y, 0) / a.length).toFixed(2) : null;
+    const p95 = a => a.length ? +[...a].sort((x, y) => x - y)[Math.floor(a.length * 0.95)].toFixed(2) : null;
+    const mx = a => a.length ? +Math.max(...a).toFixed(1) : null;
+    const out = {
+      three: 'r' + THREE.REVISION, backend: 'WebGL 2', gpu: (() => { try { const gl = renderer.getContext(), d = gl.getExtension('WEBGL_debug_renderer_info'); return d ? gl.getParameter(d.UNMASKED_RENDERER_WEBGL) : null; } catch (e) { return null; } })(),
+      shadows: CFG.shadows, fpsLimit, size: `${renderer.domElement.width}x${renderer.domElement.height}`, pixelRatio: renderer.getPixelRatio(),
+      night: +ENV.night.toFixed(2), wet: +ENV.wet.toFixed(2), load: +LOAD.level.toFixed(2), calls: DISPATCH.calls.filter(c => c.status !== 'closed').length,
+      cars: CIVS.filter(c => c.on).length, people: PEDS.n, frames: r.cpu.length,
+      // simulated seconds per real second: 1 at any frame rate (below 1 only when frames take over 0.25 s, or paused)
+      simRate: +((T - r.T0) / Math.max(1e-3, (performance.now() - r.t0) / 1000)).toFixed(3), fps: r.frame.length ? +(1000 / avg(r.frame)).toFixed(1) : 0,
+      frameMs: avg(r.frame), frameMsP95: p95(r.frame), frameMsMax: mx(r.frame),
+      hitches: r.frame.filter(t => t > 33.4).length,   // frames longer than two vsyncs: visible stutter
+      cpuMs: avg(r.cpu), cpuMsP95: p95(r.cpu), cpuMsMax: mx(r.cpu),   // (the steps and the render call — the CPU side of a frame)
+      gpuMs: PERF.gl ? avg(r.gpu) : PERF.flags.gputime || QS.get('gputime') === '1' ? 'no EXT_disjoint_timer_query_webgl2' : 'perfFlags({ gputime: true }) + reload',
+      drawCalls: avg(r.calls), triangles: Math.round(avg(r.tris) || 0),
+      programs: renderer.info.programs.length, geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures
+    };
+    console.log('perfReport ' + JSON.stringify(out)); res(out);
+  }, sec * 1000));
 }
 /* The sun's shadow camera covers just the visible ground (the light-space bounds of the screen corners at ground level) */
 const _shc = new V3(), _shi = new THREE.Matrix4(), SCREEN_CORNERS = [[-1, -1], [1, -1], [1, 1], [-1, 1]];

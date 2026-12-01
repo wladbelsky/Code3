@@ -59,7 +59,7 @@ fictional (default FAIRHAVEN).
 
 ## Rules / conventions
 - **After changing any JS/CSS file, bump the cache-buster** `?v=N` on all `<script>`/`<link>` tags in
-  `index.html` (WE's CEF caches aggressively). Current: `v=33`.
+  `index.html` (WE's CEF caches aggressively). Current: `v=34`.
 - **New WE property**: add it to `project.json`, read it in `applyUserProperties` (`main.js`) into `CFG`,
   then run `python tools/gen_properties.py`. Property `order` decides the browser-drawer group
   (0–9 camera/time, 10–19 audio/calls, 20–29 terrain & season, 30–39 panel & terminal, 40–49 units, 50–59 town).
@@ -417,6 +417,12 @@ fictional (default FAIRHAVEN).
   - `checkInvariants` also flags a figure inside a moving civilian car / code-1 unit (see "Pedestrians").
   - `repo.spec.js` checks the cache-buster (all tags equal, matches "Current: `v=N`" here), the load order line above,
     and that `js/properties.js` is regenerated.
+- **Performance on a real GPU** (`perfReport(sec)` / `perfFlags(f)`, `PERF`, `main.js`): in WE set Settings → General →
+  "CEF devtools port" (e.g. 8080), open `http://localhost:8080` in Chrome, pick the wallpaper; in its console
+  `perfReport(60)` logs and returns frame ms (avg / p95 / max, hitches > 2 vsyncs), CPU ms (the steps + the render call),
+  draw calls, triangles, programs / geometries / textures, simRate and the scene's state (night, wet, load, calls, cars,
+  people). `perfFlags({ gputime: true })` + reload: GPU ms per frame (`EXT_disjoint_timer_query_webgl2`); the flags live in
+  localStorage `code3-perf` (WE passes no URL parameters; `?gputime=1` in a browser). Plan B compares against the r149 baseline.
 - **Close-ups in the browser**: `CFG.zoom = 320; CAM_TGT.set(x, 0, z); updateCamera()`; hide the UI with
   `#panel, #cfgGear` → `display: none`. The Browser pane's screenshot can show a stale frame: render by hand
   (`renderer.render(scene, camera)`) and take it in a call of its own.

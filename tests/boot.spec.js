@@ -49,3 +49,25 @@ test('the settings button is clear of the panel and the terminal, wherever they 
   });
   expect(hits).toEqual([]);
 });
+
+test('perfReport: frame / CPU times, draw calls, triangles and the scene state over a few frames; perfFlags keeps its switches', async ({ wp }) => {
+  await wp.boot();
+  const r = await wp.page.evaluate(async () => {
+    const p = perfReport(0.4); let ms = 1000; lastMs = ms;
+    const iv = setInterval(() => { ms += 16.7; frame(ms); }, 10);
+    const out = await p; clearInterval(iv);
+    const saved = perfFlags({ gputime: true }), stored = localStorage.getItem('code3-perf'); perfFlags({});
+    return { out, saved, stored, left: PERF.recs.length };
+  });
+  expect(r.out.three).toBe('r149');
+  expect(r.out.frames).toBeGreaterThan(5);
+  expect(r.out.fps).toBeGreaterThan(50);
+  expect(r.out.drawCalls).toBeGreaterThan(20);
+  expect(r.out.triangles).toBeGreaterThan(1000);
+  expect(r.out.cpuMs).toBeGreaterThan(0);
+  expect(r.out.simRate).toBeGreaterThan(0);
+  expect(typeof r.out.gpuMs).toBe('string');   // (not asked for: how to switch it on)
+  expect(r.stored).toBe('{"gputime":true}');
+  expect(r.saved).toContain('reload');
+  expect(r.left).toBe(0);
+});
