@@ -48,6 +48,8 @@ const CFG = {
   termPos: 'tl',
   saveState: true,    // remember the CAD log, the call counter, the day's calls and the load between sessions
   shadows: true,
+  bloom: true,        // glow round bright lights at night and a highlight roll-off (PIPE, main.js)
+  volumetric: true,   // Air 1's searchlight beam as volumetric light (a render pipeline: PIPE, main.js)
   showPanel: true,
   panelPos: 'br',
   panelScale: 100,

@@ -31,6 +31,8 @@ window.wallpaperPropertyListener = {
     if (has('visitors')) CFG.visitors = p.visitors.value;
     if (has('peds') && !QS.has('peds')) CFG.peds = p.peds.value;   // (PEDS.wanted reads it: they come and go off the screen)
     if (has('shadows')) CFG.shadows = p.shadows.value;
+    if (has('volumetriclight')) CFG.volumetric = p.volumetriclight.value;
+    if (has('bloom')) CFG.bloom = p.bloom.value;
     if (has('season') && !QS.has('season')) CFG.season = p.season.value;
     if (has('weather')) CFG.weather = p.weather.value;
     if (has('sky') && !QS.has('sky')) CFG.sky = p.sky.value;
@@ -62,6 +64,7 @@ function applySettings() {
   if (townShown !== CFG.townName) { townShown = CFG.townName; CITY.setTown(CFG.townName); }
   TERM.apply();
   sunLight.castShadow = CFG.shadows;
+  updatePipeline();
   updateCamera(); updateEnvironment();
 }
 
@@ -76,6 +79,7 @@ function init() {
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;            // (soft since r182; r149's PCFSoft is gone)
   scene = new THREE.Scene(); scene.fog = new THREE.Fog(0x9fc0da, 300, 900);
   camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 1200);
+  initPipeline();   // (before the builders: the beam materials read the scene pass's depth)
 
   hemi = new THREE.HemisphereLight(0xffffff, 0x333333, 0.6 * LIGHT_K); scene.add(hemi);
   sunLight = new THREE.DirectionalLight(0xffffff, LIGHT_K);
@@ -132,12 +136,62 @@ function clusteredLights() {
    recompile the whole scene. Only the shadow map's pipelines compile on the first frame (compileAsync leaves them out),
    under the splash. The frame loop starts once it is done (T stands still until then, and so does the splash). */
 let shadersReady = false, shadersAll = false;
-async function warmShaders() {
-  const hidden = []; scene.traverse(o => { if (!o.visible) hidden.push(o); });
-  const show = () => hidden.forEach(o => { o.visible = true; }), back = () => hidden.forEach(o => { o.visible = false; });
-  show(); let p; try { p = renderer.compileAsync(scene, camera); } finally { back(); }
-  await p.catch(e => { console.warn('shader warm-up failed', e); });
+async function warmShaders() {   // (with the render pipeline: each pass for its own target — MSAA / half resolution; the beam pass sees layer 1 only)
+  const jobs = [PIPE.on ? () => PIPE.scene.compileAsync(renderer) : () => renderer.compileAsync(scene, camera)];
+  if (PIPE.on && CFG.volumetric) jobs.push(() => { const m = camera.layers.mask; camera.layers.set(1); try { return PIPE.beams.compileAsync(renderer); } finally { camera.layers.mask = m; } });
+  for (const job of jobs) {
+    const hidden = []; scene.traverse(o => { if (!o.visible) hidden.push(o); });
+    hidden.forEach(o => { o.visible = true; });
+    let p; try { p = job(); } finally { hidden.forEach(o => { o.visible = false; }); }
+    await p.catch(e => { console.warn('shader warm-up failed', e); });
+  }
   shadersAll = true;
+}
+
+/* ---- render pipeline (THREE.RenderPipeline): the scene pass plus the volumetric searchlight beams (CFG.volumetric: a
+   half-resolution pass of layer 1 that reads the scene's depth, models.js beamMaterial) and bloom (CFG.bloom: a glow round
+   what is brighter than the threshold — light bars, fires, flashes, lamps at night — and a highlight roll-off, rolloff(),
+   so bright things fade to white instead of clipping). All off: plain renderer.render. ---- */
+const PIPE = { on: false, key: null, rp: null, scene: null, beams: null, uClear: null, bloom: null };
+function initPipeline() {
+  const { pass, uniform } = THREE.TSL;
+  PIPE.scene = pass(scene, camera);                                    // (MSAA like the canvas)
+  const L1 = new THREE.Layers(); L1.set(1);
+  PIPE.beams = pass(scene, camera, { samples: 0 }).setResolutionScale(0.5); PIPE.beams.setLayers(L1);
+  PIPE.uClear = uniform(new THREE.Color());
+  beamUniforms(); BEAM.depth.value = PIPE.scene.getTexture('depth'); BEAM.near.value = camera.near; BEAM.far.value = camera.far;
+  PIPE.rp = new THREE.RenderPipeline(renderer);
+}
+function updatePipeline() {   // (after a property change; a new combination compiles its passes on the next frame)
+  const key = (CFG.volumetric ? 'v' : '') + (CFG.bloom ? 'b' : '');
+  if (key === PIPE.key) return;
+  PIPE.key = key; PIPE.on = key !== '';
+  if (PIPE.bloom) { PIPE.bloom.dispose(); PIPE.bloom = null; }
+  if (!PIPE.on) return;
+  const { vec4, max, screenUV } = THREE.TSL;
+  let out = PIPE.scene;
+  // the beam pass clears to the renderer's clear colour: take that off again, the rest is the beams
+  if (CFG.volumetric) out = vec4(out.rgb.add(max(PIPE.beams.getTextureNode().sample(screenUV).rgb.sub(PIPE.uClear), 0)), 1);
+  if (CFG.bloom) {   // strength, radius, threshold (with the night: bloomThreshold); a soft knee
+    PIPE.bloom = THREE.bloom(out, 0.8, 0.4, bloomThreshold()); PIPE.bloom.smoothWidth.value = 0.25;
+    out = rolloff(out.add(PIPE.bloom));
+  }
+  PIPE.rp.outputNode = out; PIPE.rp.needsUpdate = true;
+}
+/* Khronos PBR Neutral tone mapping without its toe: identity while the brightest channel stays under 0.76 — the r149
+   look, the night unchanged — then a smooth roll-off towards white, desaturating */
+function rolloff(c) {
+  const { Fn, vec3, vec4, float, max, mix } = THREE.TSL;
+  return Fn(() => {
+    const col = c.rgb.toVar(), peak = max(col.r, max(col.g, col.b)).toVar(), s = float(0.76), d = float(0.24);
+    const np = float(1).sub(d.mul(d).div(peak.add(d).sub(s)));
+    const comp = col.mul(np.div(max(peak, 1e-4))), g = float(1).sub(float(1).div(peak.sub(np).mul(0.15).add(1)));
+    return vec4(peak.lessThan(s).select(col, mix(comp, vec3(np), g)), 1);
+  })();
+}
+const bloomThreshold = () => lerp(1.0, 0.6, ENV.night);   // (by day only what is brighter than white glows: no hazy town)
+function renderFrame() {
+  if (PIPE.on) { renderer.getClearColor(PIPE.uClear.value); PIPE.rp.render(); } else renderer.render(scene, camera);
 }
 
 /* ---- camera: orthographic, isometric; 1 unit = 1 m, ~125 m of screen height at 100 % ---- */
@@ -199,6 +253,9 @@ function updateEnvironment() {
   ENV.wet = TERRAIN.season === 'winter' ? 0 : wr;   // (snow does not shine)
   ENV.night = 1 - smoothstep(-10, 1, sp.elev);
   ENV.day = smoothstep(-6, 10, sp.elev);
+  if (PIPE.bloom) PIPE.bloom.threshold.value = bloomThreshold();
+  // shadows fade with the direct light: under rain and fog, and towards dusk (the moon's are faint)
+  sunLight.shadow.intensity = clamp(lerp(1, 0.3, Math.max(wr, wf * 0.8)) * lerp(0.55, 1, smoothstep(-4, 12, sp.elev)), 0.15, 1);
   CITY.bayLight.emissive.setHex(0xfff0d0).multiplyScalar(0.9 * ENV.lightsOn);
   CITY.poolMat.opacity = 0.42 * ENV.lightsOn * (1 + 0.7 * ENV.wet);   // (a wet road shines)
   signK = lerp(0.32, 1, ENV.day); signMus = -1;   // (the signs are unlit: dimmed by hand at night — musicLights)
@@ -209,7 +266,7 @@ function updateLights() {
     let a = (m.userData.day ? Math.max(ENV.lightsOn, 0.75) : ENV.lightsOn) * (m.userData.on ?? 1); const b = m.userData.blink;   // light bars flash by day too; on: per unit
     if (b) { const ph = ((T / b.period) + (b.phase || 0)) % 1; a *= ((ph + 1) % 1) < b.duty ? 1 : 0; }
     const k = m.userData.day ? 1 + 0.7 * p : m.userData.pad ? 1 + 0.9 * p : 1;   // (the light bars' glow and the pads' lights: the beat)
-    m.opacity = a; m.size = m.userData.scale * ENV.ppu * k;
+    m.opacity = a; m.size = m.userData.scale * ENV.ppu * k; m.userData.sp.visible = a > 0.003;   // (a dark set is not drawn: a draw call each)
   }
   for (const s of SEARCHLIGHTS) {
     const on = ENV.lightsOn * s.enabled;
@@ -221,8 +278,12 @@ function updateLights() {
       } else I = 0;
       s.light.intensity = I; if (GLOW.cap) s.light.visible = I > 0;   // (WebGPU, clustered: a light may come and go)
     }
-    if (s.cone) s.cone.material.userData.uOpacity.value = s.o.coneOpacity * on * (0.45 + 0.55 * ENV.night);
+    const op = s.o.coneOpacity * on * (0.45 + 0.55 * ENV.night);
+    if (s.cone) { s.cone.visible = !CFG.volumetric; s.cone.material.userData.uOpacity.value = op; }
+    if (s.vol) { s.vol.visible = CFG.volumetric && op > 1e-3; s.vol.material.userData.uOpacity.value = op; }
   }
+  // volumetric beams: the view direction (orthographic: one for every ray), denser in fog and rain
+  camera.getWorldDirection(BEAM.viewDir.value); BEAM.density.value = 1 + 1.4 * WEATHER.fog + 0.6 * WEATHER.rain;
   if (GLOW.cap) glowLights(p);
 }
 /* WebGPU: what lights its surroundings (GLOW requests, every step): the flashing light bars (their lit side's colour, at the
@@ -478,7 +539,7 @@ function frame(ms) {
   const t0 = PERF.recs.length ? performance.now() : 0;
   for (let i = 0; i < n * TIME_SCALE; i++) step(dt);
   if (CFG.shadows) fitShadow();
-  renderer.render(scene, camera);
+  renderFrame();
   if (PERF.recs.length) PERF.sample(ms, performance.now() - t0);
   if (PERF.timing && ms - PERF.tsT > 500) { PERF.tsT = ms; renderer.resolveTimestampsAsync(THREE.TimestampQuery.RENDER).then(v => { if (v != null) PERF.gpuMs = v; }, () => {}); }
 }

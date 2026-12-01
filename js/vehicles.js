@@ -49,6 +49,24 @@ const LB_MATS = {
   r: [M(0x5a1010), M(0xff3020, { emissive: 0xff2010 })], b: [M(0x101a5a), M(0x3060ff, { emissive: 0x2050ff })],
   w: [M(0x8a8a86), M(0xffffff, { emissive: 0xfff4e0 })], a: [M(0x6a4a10), M(0xffb020, { emissive: 0xff9a10 })]
 };
+/* the bar segments merged per colour and phase (one parent each): they always share a material — a few draw calls a
+   vehicle, not one per segment. Returns the new bars ({ mesh, col, ph }); positions are read before (Unit: barX, glow). */
+function mergeBars(bars) {
+  const groups = new Map(), out = [];
+  for (const b of bars) { const k = b.mesh.parent.id + b.col + b.ph; (groups.get(k) || groups.set(k, []).get(k)).push(b); }
+  for (const list of groups.values()) {
+    if (list.length < 2) { out.push(list[0]); continue; }
+    const pos = [], nor = [], m0 = list[0].mesh, par = m0.parent;
+    for (const { mesh: m } of list) {
+      m.updateMatrix(); const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone(); g.applyMatrix4(m.matrix);
+      pos.push(g.attributes.position.array); nor.push(g.attributes.normal.array); g.dispose(); m.geometry.dispose(); m.removeFromParent();
+    }
+    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(concatF32(pos), 3)); geo.setAttribute('normal', new THREE.BufferAttribute(concatF32(nor), 3));
+    const mesh = new THREE.Mesh(geo, m0.material); mesh.castShadow = m0.castShadow; mesh.receiveShadow = m0.receiveShadow; par.add(mesh);
+    out.push({ mesh, col: list[0].col, ph: list[0].ph, main: list.some(b => b.main) });
+  }
+  return out;
+}
 /* a light bar across the roof at x (along the vehicle), y (its base), w wide (z); cols = segment colours left → right */
 function lightBar(g, bars, x, y, w, cols, depth) {
   const d = depth || 0.3, sw = w / cols.length;

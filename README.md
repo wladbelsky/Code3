@@ -29,8 +29,11 @@ From source:
 Light on purpose: the town is a few hundred draw calls, the simulation a fraction of a millisecond a frame. It draws
 with WebGPU (three.js r187) where the browser has it — Wallpaper Engine's does — and falls back to WebGL 2 otherwise. On
 WebGPU the light bars, the fires and the street lamps really light what is around them (up to ~100 lights at once, on the
-wet road too); on WebGL 2 they glow as before. `perfFlags({ glow: false })` (or `?glow=0`) turns those lights off. To go
-lighter still: lower the **FPS limit** in Wallpaper Engine's settings (30 is plenty), turn **Shadows** off, lower
+wet road too); on WebGL 2 they glow as before. `perfFlags({ glow: false })` (or `?glow=0`) turns those lights off. Air 1's
+searchlight is a beam of light in the air (**Volumetric light**, on by default; thicker in fog and rain), and at night the
+lights glow softly (**Bloom**, on by default); shadows fade in rain and fog and towards dusk. To go
+lighter still: lower the **FPS limit** in Wallpaper Engine's settings (30 is plenty), turn **Shadows**, **Volumetric
+light** or **Bloom** off, lower
 **Civilian traffic**. Wallpaper Engine pauses it under fullscreen apps by default.
 
 To measure it on your machine: in Wallpaper Engine set Settings → General → **CEF devtools port** (e.g. 8080), open

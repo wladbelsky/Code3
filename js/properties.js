@@ -82,6 +82,18 @@ const WE_PROPERTIES = {
   "type": "bool",
   "value": true
  },
+ "volumetriclight": {
+  "order": 8,
+  "text": "Volumetric light",
+  "type": "bool",
+  "value": true
+ },
+ "bloom": {
+  "order": 9,
+  "text": "Bloom",
+  "type": "bool",
+  "value": true
+ },
  "audiosensitivity": {
   "order": 10,
   "text": "Audio sensitivity, %",

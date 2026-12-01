@@ -80,3 +80,35 @@ test('no shader compiles after the warm-up: a night with calls, lights and rain 
   const p1 = await wp.run(() => __t.pipelines());
   expect(p1).toBe(p0);
 });
+
+test('bloom: something brighter than the threshold glows round its edge at night, the dark stays as it was; off: the plain renderer', async ({ wp }) => {
+  await wp.boot({ query: '?hour=0' });
+  await wp.sim(2);
+  const lum = c => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+  const r = await wp.run(() => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(3, 3, 3), new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 4, 4) }));
+    m.position.set(CAM_TGT.x, 25, CAM_TGT.z); scene.add(m);
+    const s = m.position.clone().project(camera), cx = (s.x + 1) / 2 * innerWidth, cy = (1 - s.y) / 2 * innerHeight;
+    const look = () => { __t.render(); return { near: __t.sample(cx + 22, cy - 3, 6, 6), far: __t.sample(40, 40, 8, 8), core: __t.sample(cx - 2, cy - 2, 4, 4) }; };
+    const on = look(); CFG.bloom = false; updatePipeline(); const off = look(); CFG.bloom = true; updatePipeline();
+    scene.remove(m); m.geometry.dispose(); m.material.dispose();
+    return { on, off, pipe: PIPE.on, th: PIPE.bloom && PIPE.bloom.threshold.value };
+  });
+  expect(r.pipe).toBe(true);
+  expect(r.th, 'a lower threshold at night').toBeLessThan(0.8);
+  expect(lum(r.on.near), `glow beside it ${r.on.near} vs ${r.off.near}`).toBeGreaterThan(lum(r.off.near) + 8);
+  expect(Math.abs(lum(r.on.far) - lum(r.off.far)), 'the dark unchanged').toBeLessThan(3);
+  expect(lum(r.on.core), 'the bright core rolls off to white, no colour clipping').toBeGreaterThan(240);
+});
+
+test('shadows follow the weather: full in clear sun, fainter in rain, fog and at dusk', async ({ wp }) => {
+  await wp.boot({ query: '?hour=12' });
+  const r = await wp.run(() => {
+    const at = (rain, fog, hour) => { WEATHER.rain = rain; WEATHER.fog = fog; CFG.timeMode = 'fixed'; CFG.fixedHour = hour; updateEnvironment(); return sunLight.shadow.intensity; };
+    return { clear: at(0, 0, 12), rain: at(1, 0, 12), fog: at(0, 1, 12), dusk: at(0, 0, 18.6) };
+  });
+  expect(r.clear).toBeGreaterThan(0.95);
+  expect(r.rain).toBeLessThan(0.5);
+  expect(r.fog).toBeLessThan(0.5);
+  expect(r.dusk).toBeLessThan(r.clear);
+});

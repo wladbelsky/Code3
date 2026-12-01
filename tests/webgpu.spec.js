@@ -42,7 +42,9 @@ test('WebGPU: a fire, a search with Air 1 and rain at night render and compile n
 test('WebGPU: clustered lights light the town where they are and come and go without compiling', async ({ wp }) => {
   await wp.boot({ gl: 'webgpu', query: '?hour=0' });
   const setup = await wp.run(() => ({ clustered: !!renderer.lighting.getNode(scene).isClusteredLightsNode, cap: GLOW.cap,
-    builtin: renderer.lighting.getNode(scene).getBuiltinLights().map(l => l.type).sort(), flash: FX.lights.items.every(i => !i.l) }));
+    // lights left in the shader (the node's own list changes with each pass: the beam pass sees layer 1 only)
+    builtin: (() => { const n = renderer.lighting.getNode(scene), all = []; scene.traverse(o => { if (o.isLight) all.push(o); });
+      return all.filter(l => !n._isClusteredLight(l)).map(l => l.type).sort(); })(), flash: FX.lights.items.every(i => !i.l) }));
   expect(setup.clustered, 'ClusteredLighting on WebGPU').toBe(true);
   expect(setup.cap).toBeGreaterThan(0);
   expect(setup.flash, 'the beat flashes go through GLOW').toBe(true);

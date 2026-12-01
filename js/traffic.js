@@ -44,7 +44,7 @@ class Civ {
   constructor(i, kind) {
     this.i = i; this.kind = kind || 'car'; this.spec = null; this.bars = [];
     let g;
-    if (kind) { const m = ROUTINE[kind].model(); g = m.group; this.bars = m.bars; this.len = m.len; this.wid = m.wid; }
+    if (kind) { const m = ROUTINE[kind].model(); g = m.group; this.bars = m.bars = mergeBars(m.bars); this.len = m.len; this.wid = m.wid; }
     else { g = randomCar(); this.len = g.userData.len; this.wid = g.userData.wid; }
     const L2 = this.len / 2, W2 = this.wid / 2 - 0.25, hy = kind ? 1.1 : 0.75;
     this.heads = navLights(g, [[L2 + 0.1, hy, W2, 0xfff2d8], [L2 + 0.1, hy, -W2, 0xfff2d8], [-L2 - 0.1, hy + 0.1, W2, 0xff2010], [-L2 - 0.1, hy + 0.1, -W2, 0xff2010]], null, 0.75).material;

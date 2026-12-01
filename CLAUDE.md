@@ -98,6 +98,23 @@ fictional (default FAIRHAVEN).
   create objects (`generateUUID`): WebGPU runs are not seed-for-seed the same as WebGL 2 ones. Tested: `GLOW` selection
   (`units.spec`), requests consumed / pool within its cap / ≤ `LIGHTS_MAX` (`checkInvariants`), lights lighting the street
   and coming and going without a compile (`webgpu.spec`).
+- **Render pipeline** (`PIPE`, `main.js`): with an effect on (`CFG.volumetric`, `CFG.bloom`) a `THREE.RenderPipeline` — the scene pass
+  (`pass(scene, camera)`, MSAA like the canvas) plus the effects; off, plain `renderer.render`. `renderFrame()` renders
+  every frame (`frame`, the harness's `__t.render`). `warmShaders` warms each pass for its own target. `updatePipeline()`
+  (from `applySettings`) rebuilds the output node only when the combination changes.
+- **Volumetric beam** (property `volumetriclight`, order 8, `CFG.volumetric`, default on): each searchlight (Air 1's
+  search beam, both helicopters' landing lights) has a closed proxy cone on layer 1 (`s.vol`, `beamMaterial`, `models.js`),
+  drawn by a half-resolution pass of layer 1 that reads the scene pass's depth: 16 steps along the orthographic view ray
+  (`BEAM.viewDir`, one for all rays) from the cone's front face to where the ray leaves it or meets the scene; denser in
+  fog and rain (`BEAM.density` = 1 + 1.4 fog + 0.6 rain, `updateLights`). Added onto the scene pass (minus the clear
+  colour). Off: the old open cone (`coneMaterial`). three's `VolumetricLightingModel` assumes a perspective camera.
+  Tested (`helis.spec`): the beam lights the air over the ground, more in fog, cut by the depth, off = the old cone.
+- **Bloom** (property `bloom`, order 9, `CFG.bloom`, default on): `THREE.bloom` on the pipeline's composite (strength
+  0.8, radius 0.4, a soft knee), threshold `bloomThreshold()` 1.0 by day (nothing glows: no hazy town) … 0.6 at night
+  (lamps, windows, light bars, fires); then `rolloff()` — Khronos PBR Neutral without its toe: identity under 0.76 (the
+  r149 look), a soft shoulder to white above; three's own tone mapping stays off. Tested (`boot.spec`).
+- **Shadows follow the weather** (`updateEnvironment`): `sunLight.shadow.intensity` fainter in rain / fog (to 0.3) and
+  towards dusk (× 0.55), at least 0.15. Tested (`boot.spec`).
 - **No shader compiles after the start**: `warmShaders()` (`main.js`) compiles every pipeline the scene can need
   (`renderer.compileAsync`, hidden objects shown for its synchronous part) before the loop starts (`shadersAll`); only
   the shadow map's pipelines compile on the first frame, under the splash. Something with a new material at runtime
@@ -107,7 +124,7 @@ fictional (default FAIRHAVEN).
 
 ## Rules / conventions
 - **After changing any JS/CSS file, bump the cache-buster** `?v=N` on all `<script>`/`<link>` tags in
-  `index.html` (WE's CEF caches aggressively). Current: `v=37`.
+  `index.html` (WE's CEF caches aggressively). Current: `v=38`.
 - **New WE property**: add it to `project.json`, read it in `applyUserProperties` (`main.js`) into `CFG`,
   then run `python tools/gen_properties.py`. Property `order` decides the browser-drawer group
   (0–9 camera/time, 10–19 audio/calls, 20–29 terrain & season, 30–39 panel & terminal, 40–49 units, 50–59 town).
@@ -216,7 +233,7 @@ fictional (default FAIRHAVEN).
   (a hose and suds, `wash`) with a crew from `CREW` on the west (camera) side — then backs in (a `rev` way) and the door
   comes down (CAD: `OOS TRAINING` / `IN SVC`). Not free while drilling; a call that needs that type, or the load > 0.3,
   ends it early (the aerial bedded first). Only while nobody holds the apron.
-- **Light bars**: `flash(on, a)` swaps the segments' materials and the glow points' `userData.on` only on a change; with
+- **Light bars**: `flash(on, a)` swaps the segments' materials (merged per colour and phase: `mergeBars`) and the glow points' `userData.on` only on a change; with
   music (`AUD.gate` > 0.5: a few seconds in) every beat swaps the sides, otherwise they alternate at ~2.4 Hz.
 
 ## Pedestrians (`js/peds.js`; property `peds`, URL `?peds=`)
@@ -437,9 +454,12 @@ fictional (default FAIRHAVEN).
 - Repeated objects are `InstancedMesh` (vegetation, street light pools, the signals' lit lamps: one mesh moved and
   recoloured, `CITY.sigLamps`). **An InstancedMesh's bounding sphere** covers all its instances only once `computeBoundingSphere()` is called (r187); the moving pools set `frustumCulled = false`: the
   vegetation is one mesh per kind **and sector** (`VEG_CELL`) with the sector's own bounding sphere and culling back on —
-  one mesh for all 820 trees drew them all (and into the shadow map) for the ~20 on screen. A dynamic group that moves
-  as a whole (a bay door) is merged on its own (`mergeStatic(door, [])`).
-- Budget (a busy night, 3 calls, full traffic, default zoom): ~350 draw calls (shadow pass included), ~290k triangles,
+  one mesh for all 820 trees drew them all (and into the shadow map) for the ~20 on screen; 240 m sectors (~45 meshes on
+  screen, not ~115 at 120 m: the same triangles, half the draw calls). A dynamic group that moves
+  as a whole (a bay door) is merged on its own (`mergeStatic(door, [])`). A vehicle's light bar segments are merged per
+  colour and phase (`mergeBars`: they always share a material). A dark set of point sprites (`navLights`: opacity ~0)
+  is hidden (`userData.sp.visible`, `updateLights`): not drawn at all — a draw call each.
+- Budget (a busy night, 3 calls, full traffic, default zoom): ~270 draw calls (shadow pass included; ~590 before B6), ~510k triangles (both passes),
   `step()` ≈ 0.1 ms. Measure with `__t.render()` then `renderer.info.render.drawCalls` / `triangles` (`__t.render` resets the counters).
 - `THREE.MathUtils.generateUUID` uses `Math.random`: adding or removing objects shifts the seeded sequence, so the
   town and the preview scenes change with them (tests must not depend on a seed's exact layout).

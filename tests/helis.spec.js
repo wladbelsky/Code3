@@ -70,3 +70,37 @@ test('no medevac call while Medevac 1 is out', async ({ wp }) => {
   const types = await wp.run(() => { const r = new Set(); for (let i = 0; i < 300; i++) r.add(DISPATCH.pickType()); return [...r]; });
   expect(types).not.toContain('medevac');
 });
+
+test('volumetric beam: the beam pass lights the air along Air 1\'s searchlight at night, more in fog, stops at the scene; off (and bloom off): the old cone, the plain renderer', async ({ wp }) => {
+  await wp.boot({ query: '?hour=23' });
+  await wp.run(() => { CFG.calls = 0; DISPATCH.newCall('search'); });
+  await wp.until(() => HELIS[0].state === 'on_scene', 200);
+  await wp.sim(20);
+  const lum = c => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+  const r = await wp.run(() => {
+    const h = HELIS[0]; CAM_TGT.set(h.pos.x, 0, h.pos.z); updateCamera();
+    const s = h.model.sl, at = f => { s.holder.updateWorldMatrix(true, false); const w = s.holder.localToWorld(new THREE.Vector3(0, 0, s.o.len * f)).project(camera);
+      return [(w.x + 1) / 2 * innerWidth - 4, (1 - w.y) / 2 * innerHeight - 4]; };
+    const look = f => { const [x, y] = at(f); __t.render(); return __t.sample(x, y, 8, 8); };
+    const out = { pipe: PIPE.on, vol: s.vol.visible, cone: s.cone.visible }, d0 = BEAM.density.value;
+    BEAM.density.value = 0; out.off = look(0.2);
+    BEAM.density.value = 1; out.on = look(0.2);
+    BEAM.density.value = 2; out.fog = look(0.2);
+    // the scene's depth closes the ray: with the far plane pulled in, the scene is "in front" everywhere
+    const f0 = BEAM.far.value; BEAM.far.value = BEAM.near.value; out.hidden = look(0.2); BEAM.far.value = f0;
+    BEAM.density.value = d0;
+    return out;
+  });
+  expect(r.pipe, 'render pipeline on (Volumetric light is on by default)').toBe(true);
+  expect(r.vol, 'the volumetric twin is shown').toBe(true);
+  expect(r.cone, 'the old cone is not').toBe(false);
+  expect(lum(r.on), `beam ${r.on} over ${r.off}`).toBeGreaterThan(lum(r.off) + 12);
+  expect(lum(r.fog), 'denser in fog').toBeGreaterThan(lum(r.on) + 5);
+  expect(Math.abs(lum(r.hidden) - lum(r.off)), `behind the scene: no beam ${r.hidden} vs ${r.off}`).toBeLessThan(2);
+  const p0 = await wp.run(() => __t.pipelines());
+  await wp.sim(5);
+  await wp.run(() => __t.render());
+  expect(await wp.run(() => __t.pipelines()), 'nothing compiles with the beam on').toBe(p0);
+  const off = await wp.run(() => { CFG.volumetric = false; CFG.bloom = false; updatePipeline(); step(0.05); const s = HELIS[0].model.sl; return { pipe: PIPE.on, vol: s.vol.visible, cone: s.cone.visible }; });
+  expect(off).toEqual({ pipe: false, vol: false, cone: true });
+});

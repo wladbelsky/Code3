@@ -49,6 +49,7 @@ class Unit {
     this.glow = [glow(0), glow(1)].filter(Boolean);
     const L2 = m.len / 2 - 0.05, W2 = m.wid / 2 - 0.3;
     this.heads = navLights(m.group, [[L2 + 0.1, 0.9, W2, 0xfff2d8], [L2 + 0.1, 0.9, -W2, 0xfff2d8], [-L2 - 0.1, 1.0, W2, 0xff2010], [-L2 - 0.1, 1.0, -W2, 0xff2010]], null, 0.9).material;
+    m.bars = mergeBars(m.bars);
     mergeStatic(m.group, [...m.bars.map(b => b.mesh), ...(m.dyn || [])]);
     scene.add(m.group);
     this.home = this.makeHome(home);

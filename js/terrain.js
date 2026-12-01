@@ -6,7 +6,7 @@
    A season change rebuilds the texture and the vegetation (disposed, never leaked) and recolours the roofs (seasonMats).
    Where trees may grow is the town's business: CITY.vegAt(x, z) → 0 (never) .. 1 (open country).
    Weather: snowfall in winter, falling leaves in autumn — a points pool around the screen centre.          */
-const VEG_CELL = 120;   // vegetation sectors, m: one InstancedMesh per kind and sector, culled by its own bounding sphere
+const VEG_CELL = 240;   // vegetation sectors, m: one InstancedMesh per kind and sector, culled by its own bounding sphere
 const _tm = new THREE.Matrix4(), _tq = new THREE.Quaternion(), _ts = new V3(), _tp = new V3(), _tc = new THREE.Color();
 /* cheap value noise for patches and forest clumps (deterministic for a seed) */
 function vnoise(x, z, seed) {
