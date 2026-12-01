@@ -304,7 +304,7 @@ class Unit {
         if (Math.abs(angleWrap(q.h - this.pos.h)) < 2.4) continue; const dx = q.x - this.pos.x, dz = q.z - this.pos.z, along = dx * c + dz * s, lat = -dx * s + dz * c + lo;
         if (along > -this.len && along < 60 + (o.v + this.v) * 3 && lat > -7 && lat < 1) return true; }
       return false; };
-    return MOVERS.some(o => o.way && o !== this && o.model.group.visible && (near(o, 60 + (o.v + this.v) * 3) || turning(o))) || CIVS.some(o => o.on && !(o.pulled && o.lat > 0.6) && near(o, (this.wid + o.wid) / 2 + 0.05 > LANE_OFF ? Math.max(cars, 50) : cars));   // (cars only when asked — and a wide one even on a straight: out on the centre line it would brush it)
+    return MOVERS.some(o => o.way && o !== this && o.model.group.visible && (near(o, 60 + (o.v + this.v) * 3) || turning(o))) || CIVS.some(o => o.on && !(o.pulled && o.lat > 0.6) && near(o, (this.wid + o.wid) / 2 + 0.05 > LANE_OFF || o.lat < -0.3 ? Math.max(cars, 50) : cars));   // (… or one out round something at its curb, toward the centre line)   // (cars only when asked — and a wide one even on a straight: out on the centre line it would brush it)
   }
   /* another unit standing (or crossing) on the centre line ahead within its stopping distance — one pulling out across
      the street: no going out there */
