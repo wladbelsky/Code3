@@ -29,9 +29,10 @@ From source:
 Light on purpose: the town is a few hundred draw calls, the simulation a fraction of a millisecond a frame. It draws
 with WebGPU (three.js r187) where the browser has it — Wallpaper Engine's does — and falls back to WebGL 2 otherwise. On
 WebGPU the light bars, the fires and the street lamps really light what is around them (up to ~100 lights at once, on the
-wet road too); on WebGL 2 they glow as before. `perfFlags({ glow: false })` (or `?glow=0`) turns those lights off. Air 1's
+wet road too); on WebGL 2 they glow as before. `perfFlags({ glow: false })` (or `?glow=0`) turns those lights off — it is not
+lighter: without them the fixed set of lights is shaded on every pixel (~2 ms more on an iGPU). Air 1's
 searchlight is a beam of light in the air (**Volumetric light**, on by default; thicker in fog and rain), and at night the
-lights glow softly (**Bloom**, on by default); shadows fade in rain and fog and towards dusk. To go
+lights glow softly (**Bloom**, on by default; it runs only towards night, the beam only while it is lit); shadows fade in rain and fog and towards dusk. To go
 lighter still: lower the **FPS limit** in Wallpaper Engine's settings (30 is plenty), turn **Shadows**, **Volumetric
 light** or **Bloom** off, lower
 **Civilian traffic**. Wallpaper Engine pauses it under fullscreen apps by default.
@@ -41,6 +42,19 @@ To measure it on your machine: in Wallpaper Engine set Settings → General → 
 the backend (WebGPU / WebGL 2), the frame time (average, 95th percentile, worst, stutters), the CPU time per frame,
 draw calls and triangles.
 `perfFlags({ gputime: true })` and a reload (F5 in the devtools) add the GPU time; `perfFlags({})` turns it off again.
+
+Measured on an Intel UHD 770 (integrated), Chrome, 1920x1080, a 99 Hz monitor, no FPS limit — the old three.js r149 / WebGL
+build against this one (r187, WebGPU); a discrete GPU has plenty of headroom either way:
+
+| | FPS | frame ms (95th %) | GPU ms | CPU ms | draw calls |
+|---|---|---|---|---|---|
+| r149, day | 91 | 10.9 (11.6) | 8.8 | 3.0 | 249 |
+| r149, night | 78 | 12.8 (21.5) | 9.5 | 1.8 | 247 |
+| **r187 WebGPU, day** | **93** | 10.7 (11.4) | **5.8** | 3.2 | 285 |
+| **r187 WebGPU, night** (bloom, the lights lighting the street) | **84** | 12.0 (21.4) | **7.9** | 3.0 | 305 |
+| r187 WebGPU, rainy night (wet roads) | 77 | 13.0 (21.8) | 9.1 | 3.0 | 302 |
+| r187 WebGPU, night, Air 1's beam lit | 74 | 13.5 (21.7) | 9.2 | 3.3 | 292 |
+| r187 WebGL 2 fallback, night | 52 | 19.4 (22.5) | 17.3 | 2.9 | 307 |
 
 ## The town
 
