@@ -125,7 +125,7 @@ const WE_PROPERTIES = {
   "value": "auto",
   "options": [
    {
-    "label": "Its own rhythm (music only on the lights)",
+    "label": "Its own rhythm",
     "value": "auto"
    },
    {

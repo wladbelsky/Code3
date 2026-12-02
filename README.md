@@ -176,7 +176,7 @@ last radio lines and the load.
 The **LOAD** on the panel (ROUTINE → BUSY → HEAVY → SURGE) is how busy the town is. By default it keeps a rhythm of its
 own: every 4–10 minutes a new spell — quiet most of the time, busy often, now and then heavy, rarely a surge (shorter) —
 and a heavy spell starts with a call within half a minute. The music then only moves the lights (below). Property
-**What makes the town busy**: *Its own rhythm* (default) or *The music* (`?load=music` in a browser).
+**What makes the town busy**: *Its own rhythm* (default; the music only on the lights) or *The music* (`?load=music` in a browser).
 
 With *The music*, the music doesn't start a fight here: it sets how busy the town is. The longer and louder it plays,
 the higher the load: it builds over a couple of minutes and calms down over a few in
