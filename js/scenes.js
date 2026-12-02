@@ -27,14 +27,18 @@ const SCENES = {
 const siteSg = s => DIRV[s.ax === 'ew' ? (s.side > 0 ? 'E' : 'W') : (s.side > 0 ? 'N' : 'S')][s.ax === 'ew' ? 0 : 1];
 const siteXZ = (s, a, off) => s.ax === 'ew' ? [a, s.at + s.side * off] : [s.at + s.side * off, a];
 const _sp = new V3(), _sv = new V3(), _st = new V3();
+/* a burst of sparks from p (music: on the beat) — small, quick flames flung up */
+function sparks(p, n) {
+  for (let i = 0; i < n; i++) { _sp.copy(p).add(_sv.set(rand(-0.6, 0.6), rand(0, 0.8), rand(-0.6, 0.6))); FX.fire.spawn(_sp, { v: _sv.set(rand(-1.5, 1.5) + WIND.x * 0.5, rand(6, 10), rand(-1.5, 1.5) + WIND.z * 0.5), s0: 0.35, s1: 0.12, life: rand(0.6, 1.1), a0: 1, color: 0xffd070 }); }
+}
 /* a water arc from p to t (stream particles at ~rate/s; the arc's shape from a horizontal speed) */
 function waterArc(p, t, acc, dt, rate) {
-  acc.w = (acc.w || 0) + dt * rate;
+  const bp = beatP(); acc.w = (acc.w || 0) + dt * rate * (1 + 1.2 * bp);   // (music: the stream comes in bursts on the beat, thicker)
   while (acc.w > 1) {
     acc.w--;
     const dx = t.x - p.x, dz = t.z - p.z, d = Math.hypot(dx, dz), vh = 13, tt = Math.max(0.25, d / vh), dy = t.y - p.y;
     _sv.set(dx / tt, (dy + 4.9 * tt * tt) / tt, dz / tt).multiplyScalar(rand(0.96, 1.04));
-    FX.water.spawn(p, { v: _sv, rise: -9.8, s0: 0.22, s1: 0.9, life: tt * 1.05, a0: 0.75, color: 0xdcecff });
+    FX.water.spawn(p, { v: _sv, rise: -9.8, s0: 0.22 * (1 + 0.6 * bp), s1: 0.9 * (1 + 0.5 * bp), life: tt * 1.05, a0: 0.75, color: 0xdcecff });
   }
 }
 
@@ -81,11 +85,12 @@ class FireScene {
     // flames and black smoke by the heat; after it, steam fading over a minute
     const k = this.heat, steam = this.out ? Math.max(0, 1 - (T - this.outAt) / 60) : streams ? 0.6 : 0;
     this.acc.f = (this.acc.f || 0) + dt * 22 * k * (1 + 0.8 * b); this.acc.s = (this.acc.s || 0) + dt * (5 * k * (1 + b) + 3 * steam);
-    if (GLOW.cap && k > 0.02) for (let i = 0, n = b > 0.2 ? 5 : 3; i < n; i++) GLOW.add(_sp.copy(this.em[i]).setY(this.em[i].y + 0.6), 0xff7a28, 2.4 * k * (1 + 0.5 * b) * flicker(i * 2.3), 18);   // (the fire lights the house, the trucks, the street: WebGPU)
+    const bp = beatP(); if (newBeat(this) && k > 0.05) { const m = musicK(); this.acc.f += 5 * k * m; this.acc.s += 1.2 * k * m; sparks(this.em[2 + Math.floor(Math.random() * 2)], Math.round(10 * k * m)); }   // (music: the fire breathes on the beat)
+    if (GLOW.cap && k > 0.02) for (let i = 0, n = b > 0.2 ? 5 : 3; i < n; i++) GLOW.add(_sp.copy(this.em[i]).setY(this.em[i].y + 0.6), 0xff7a28, 2.4 * k * (1 + 0.5 * b) * flicker(i * 2.3) * (1 + 0.8 * bp), 18);   // (the fire lights the house, the trucks, the street: WebGPU)
     while (this.acc.f > 1) {
       this.acc.f--; const e = this.em[Math.floor(Math.random() * (b > 0.2 ? 7 : k > 0.6 ? 4 : 3))];
       _sp.copy(e).add(_sv.set(rand(-0.8, 0.8), rand(-0.2, 0.4), rand(-0.8, 0.8)));
-      FX.fire.spawn(_sp, { v: _sv.set(WIND.x * 0.4, rand(2.5, 4.5), WIND.z * 0.4), s0: rand(1.2, 2) * (0.6 + k * 0.6) * (1 + 0.35 * b), s1: rand(2.2, 3.4) * (0.6 + k * 0.6) * (1 + 0.35 * b), life: rand(0.6, 1.0), a0: 0.9, color: Math.random() < 0.5 ? 0xffa040 : 0xff6a20 });
+      FX.fire.spawn(_sp, { v: _sv.set(WIND.x * 0.4, rand(2.5, 4.5), WIND.z * 0.4), s0: rand(1.2, 2) * (0.6 + k * 0.6) * (1 + 0.35 * b) * (1 + 0.35 * bp), s1: rand(2.2, 3.4) * (0.6 + k * 0.6) * (1 + 0.35 * b) * (1 + 0.35 * bp), life: rand(0.6, 1.0), a0: 0.9, color: Math.random() < 0.5 ? 0xffa040 : 0xff6a20 });
     }
     while (this.acc.s > 1) {
       this.acc.s--; const black = Math.random() < 5 * k / (5 * k + 3 * steam + 1e-6), e = this.em[2 + Math.floor(Math.random() * 2)];
@@ -349,8 +354,9 @@ class CarFireScene {
     }
     const k = this.heat, steam = this.out ? Math.max(0, 1 - (T - this.outAt) / 30) : 0;
     this.acc.f = (this.acc.f || 0) + dt * 14 * k; this.acc.s = (this.acc.s || 0) + dt * (3 * k + 2 * steam);
-    if (GLOW.cap && k > 0.02) GLOW.add(_sp.copy(this.hood).setY(this.hood.y + 0.8), 0xff8030, 1.8 * k * flicker(this.pos.x), 12);
-    while (this.acc.f > 1) { this.acc.f--; _sp.copy(this.hood).add(_sv.set(rand(-0.5, 0.5), 0, rand(-0.5, 0.5))); FX.fire.spawn(_sp, { v: _sv.set(WIND.x * 0.3, rand(2, 3.5), WIND.z * 0.3), s0: 0.9, s1: 1.9, life: rand(0.5, 0.8), a0: 0.9, color: 0xff8a30 }); }
+    const bp = beatP(); if (newBeat(this) && k > 0.05) { const m = musicK(); this.acc.f += 3 * k * m; sparks(this.hood, Math.round(5 * k * m)); }
+    if (GLOW.cap && k > 0.02) GLOW.add(_sp.copy(this.hood).setY(this.hood.y + 0.8), 0xff8030, 1.8 * k * flicker(this.pos.x) * (1 + 0.8 * bp), 12);
+    while (this.acc.f > 1) { this.acc.f--; _sp.copy(this.hood).add(_sv.set(rand(-0.5, 0.5), 0, rand(-0.5, 0.5))); FX.fire.spawn(_sp, { v: _sv.set(WIND.x * 0.3, rand(2, 3.5), WIND.z * 0.3), s0: 0.9 * (1 + 0.35 * bp), s1: 1.9 * (1 + 0.35 * bp), life: rand(0.5, 0.8), a0: 0.9, color: 0xff8a30 }); }
     while (this.acc.s > 1) { this.acc.s--; const black = Math.random() < 3 * k / (3 * k + 2 * steam + 1e-6); FX.smoke.spawn(_sp.copy(this.hood).setY(2), { v: _sv.set(WIND.x * 0.9, rand(2, 3), WIND.z * 0.9), drag: 0.08, s0: 1.5, s1: 6, life: rand(4, 6), a0: black ? 0.55 : 0.3, color: black ? 0x2a2622 : 0xd8d8d4 }); }
   }
   close() { this.closed = true; PROPS.put(this.car); this.car = null; }

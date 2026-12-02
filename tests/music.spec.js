@@ -98,7 +98,7 @@ test('without music (the default) the town is busy or quiet on its own; music th
     let k = 0; while (LOAD.want < 0.58 && k++ < 50) { LOAD.want = 0.1; LOAD.next = T; LOAD.update(0); }
     const timer = DISPATCH.timer;
     LOAD.next = T + 1000; __t.sim(150, { audio: false });
-    return { quiet, surge, withMusic, gate, timer, up: LOAD.level, next: LOAD.next - T };
+    return { quiet, surge, withMusic, gate, timer, up: LOAD.level, want: LOAD.want };
   });
   expect(r.quiet).toBeGreaterThan(120);
   expect(r.surge).toBeGreaterThan(5);
@@ -106,5 +106,63 @@ test('without music (the default) the town is busy or quiet on its own; music th
   expect(r.withMusic).toBeLessThan(0.01);
   expect(r.gate, 'the beat effects still come on').toBeGreaterThan(0.9);
   expect(r.timer, 'a heavy spell starts with a call').toBeLessThan(26);
-  expect(r.up).toBeGreaterThan(0.45);
+  expect(r.up, 'up over a couple of minutes').toBeGreaterThan(0.65 * r.want);
+});
+
+test('a fire on the beat: flames and sparks flare on it, the streams come in bursts; the property at 0 turns that off', async ({ wp }) => {
+  test.setTimeout(6 * 60 * 1000);
+  await wp.boot();
+  await wp.run(() => { CFG.calls = 0; DISPATCH.newCall('structure'); });
+  const up = await wp.until(() => DISPATCH.calls[0].status === 'onscene' && UNITS.find(u => u.type === 'ladder').aerialK > 0.98, 400, { audio: true });
+  expect(up.done).toBe(true);
+  const run = (fx) => wp.run((fx) => {
+    CFG.musicFx = fx; const n = { fire: 0, sparks: 0, near: 0, far: 0, tNear: 0, tFar: 0 }, f = FX.fire.spawn, w = FX.water.spawn;
+    FX.fire.spawn = function (p, o) { n.fire++; if (o.color === 0xffd070) n.sparks++; return f.apply(this, arguments); };
+    FX.water.spawn = function () { if (T - AUD.beat < 0.12) n.near++; else if (T - AUD.beat > 0.25) n.far++; return w.apply(this, arguments); };   // (per step: right after a beat / well after it)
+    for (let i = 0; i < 120; i++) { __t.sim(0.05, { audio: true }); const q = T - AUD.beat; if (q < 0.12) n.tNear++; else if (q > 0.25) n.tFar++; }
+    FX.fire.spawn = f; FX.water.spawn = w; return n;
+  }, fx);
+  const on = await run(100), off = await run(0);
+  expect(on.sparks, 'sparks on the beat').toBeGreaterThan(10);
+  expect(off.sparks).toBe(0);
+  const burst = r => (r.near / r.tNear) / (r.far / r.tFar);   // (water per step right after a beat over water per step well after it)
+  expect(burst(on), 'the streams in bursts').toBeGreaterThan(1.3);
+  expect(burst(off)).toBeLessThan(1.15);
+});
+
+test('the light bars follow the track: every other beat in a quiet part, a strobe on each in a loud one', async ({ wp }) => {
+  await wp.boot();
+  await wp.sim(30, { audio: true });
+  await wp.run(() => { CFG.calls = 0; UNITS[6].dispatch(houseDest(CITY.houses[3], 0)); for (let i = 0; i < 80 && !(UNITS[6].lights && UNITS[6].lastFlash >= 0); i++) __t.sim(0.25, { audio: true }); });
+  const part = (k) => wp.run((k) => {
+    const u = UNITS[6]; let beats = 0, swaps = 0, dark = 0, lb = AUD.beat, ph = u.beatPh, modes = new Set();
+    for (let i = 0; i < 160; i++) {
+      AUD.eSlow = AUD.eFast * k; __t.sim(0.05, { audio: true }); modes.add(AUD.mode);
+      if (AUD.beat !== lb) { lb = AUD.beat; beats++; }
+      if (u.beatPh !== ph) { ph = u.beatPh; swaps++; }
+      if (u.lights && u.lastFlash === -1) dark++;
+    }
+    return { beats, swaps, dark, modes: [...modes] };
+  }, k);
+  const quiet = await part(2), loud = await part(0.5);
+  expect(quiet.modes).toEqual([0]);
+  expect(Math.abs(quiet.swaps - quiet.beats / 2)).toBeLessThanOrEqual(1);
+  expect(quiet.dark).toBe(0);
+  expect(loud.modes).toEqual([2]);
+  expect(loud.swaps).toBe(loud.beats);
+  expect(loud.dark, 'the strobe: dark between its flashes').toBeGreaterThan(loud.beats * 0.5);
+});
+
+test('Air 1\'s searchlight jumps to a new spot every fourth beat', async ({ wp }) => {
+  await wp.boot();
+  await wp.sim(20, { audio: true });
+  const r = await wp.run(() => {
+    const h = HELIS.find(x => x.type === 'air1'), seen = new Set(); let beats = 0, lb = AUD.beat;
+    h.goal = { kind: 'orbit', x: 0, z: 0 };
+    for (let i = 0; i < 200; i++) { __t.sim(0.05, { audio: true }); h.goal = { kind: 'orbit', x: 0, z: 0 }; h.lights(0.05); if (AUD.beat !== lb) { lb = AUD.beat; beats++; } seen.add(h.slJump.x.toFixed(3)); }
+    return { beats, spots: seen.size, near: Math.hypot(h.slOff.x - h.slJump.x, h.slOff.z - h.slJump.z) };
+  });
+  expect(r.beats).toBeGreaterThan(15);
+  expect(Math.abs(r.spots - 1 - Math.floor(r.beats / 4))).toBeLessThanOrEqual(1);
+  expect(r.near, 'the beam eases onto it').toBeLessThan(3);
 });

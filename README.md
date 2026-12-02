@@ -189,7 +189,10 @@ The load builds and drains the same way in both modes: from a couple of minutes 
 The beat shows on the lights a few seconds into a track: the light bars swap sides on it and flare, a red or blue flash
 lights the road by a unit on a run, the helipads' edge lights pulse, at night the windows breathe with the mids and the
 signs catch the hi-hats, and the panel's 911 badge and stripe light up. The wallpaper learns the tempo, so the lights
-keep time through a break and come a touch ahead of the analysis. Property **Light effects on the beat** (0 … 200 %; 0
+keep time through a break and come a touch ahead of the analysis. The light bars follow the track: in a quiet part they
+swap every other beat, in a chorus or a drop each beat with a quick triple strobe. A fire breathes with it (flames flare,
+sparks fly up on the beat), the hoses' streams come in bursts, and Air 1's searchlight over a search jumps to a new spot
+every fourth beat. Property **Light effects on the beat** (0 … 200 %; 0
 keeps only the light bars swapping on the beat).
 
 ## Browser preview

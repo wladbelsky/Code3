@@ -317,7 +317,7 @@ class Unit {
   }
   /* someone driving by close behind or alongside (either lane) */
   trafficBy() {
-    const c = Math.cos(this.pos.h), s = Math.sin(this.pos.h);
+    const h = Math.round(this.pos.h / (Math.PI / 2)) * (Math.PI / 2), c = Math.cos(h), s = Math.sin(h);   // (along the street: parked at an angle, its own heading skewed the band ~20 m off 60 m back)
     return [...MOVERS, ...CIVS].some(o => {
       if (o === this || !o.model.group.visible || o.v < 0.5) return false;
       const dx = o.pos.x - this.pos.x, dz = o.pos.z - this.pos.z, along = dx * c + dz * s;
@@ -497,10 +497,13 @@ class Unit {
   /* ---- lights ---- */
   updateLights() {
     if (this.lights) {
-      let a;
-      if (AUD.gate > 0.5 && T - AUD.beat < 0.9) { if (AUD.beat !== this.lastBeat) { this.lastBeat = AUD.beat; this.beatPh = (this.beatPh || 0) ^ 1; } a = this.beatPh; }   // music: each beat swaps the sides
-      else a = ((T * 2.4 + this.ph) % 1) < 0.5 ? 0 : 1;
-      this.flash(true, a);
+      let a, on = true;
+      if (AUD.gate > 0.5 && T - AUD.beat < 0.9) {   // music: the beat swaps the sides — every other one in a calm part, a triple strobe on each in a loud one (AUD.mode)
+        const fx = CFG.musicFx > 0;
+        if (AUD.beat !== this.lastBeat) { this.lastBeat = AUD.beat; this.beatN = (this.beatN || 0) + 1; if (!fx || AUD.mode || this.beatN % 2) this.beatPh = (this.beatPh || 0) ^ 1; }
+        a = this.beatPh; const q = T - AUD.beat; if (fx && AUD.mode === 2 && q < 0.21 && Math.floor(q / 0.07) % 2 === 1) on = false;
+      } else a = ((T * 2.4 + this.ph) % 1) < 0.5 ? 0 : 1;
+      this.flash(on, a);
     } else this.flash(false);
     this.heads.userData.on = this.state === 'quarters' ? 0 : 1;
   }
@@ -579,7 +582,7 @@ const DRILLS = {
     } else if (this.ph === 'work') {
       const kind = DRILL_KINDS[u.type], c = Math.cos(u.pos.h), s = Math.sin(u.pos.h);
       if (kind === 'pump') {   // the deck gun straight up, falling back on the apron ahead
-        _dv.set(u.pos.x - c * 1.2, 3.5, u.pos.z - s * 1.2); this.acc.w = (this.acc.w || 0) + dt * 45;
+        _dv.set(u.pos.x - c * 1.2, 3.5, u.pos.z - s * 1.2); this.acc.w = (this.acc.w || 0) + dt * 45 * (1 + 1.2 * beatP());   // (in bursts on the beat)
         while (this.acc.w > 1) { this.acc.w--; FX.water.spawn(_dv, { v: _dw.set(c * rand(2.6, 3.4) + rand(-0.5, 0.5), rand(11, 12.5), s * rand(2.6, 3.4) + rand(-0.5, 0.5)), rise: -9.8, s0: 0.3, s1: 1.5, life: 2.5, a0: 0.8, color: 0xdcecff }); }
       } else if (kind === 'aerial') {
         if (!u.aerialWant) u.aimAerial(_dv.set(u.pos.x + c * 4, 19, u.pos.z + s * 4));

@@ -186,7 +186,7 @@ class Civ {
     for (const u of MOVERS) {
       const uw = u.way; if (!uw || uw.rev || !u.model.group.visible) continue;
       const ub = (uw.boxes || (uw.boxes = wayBoxes(uw))).find(x => x.key === b.key && uw.s - u.len / 2 < x.s1), to = ub && ub.s0 - uw.s - u.len / 2;
-      const go = !(u.held && u.waitKind === 'zone') && (!ub || !ub.sig || u.lights || CITY.signal(ub.axis) === 'g'), waits = u.yieldTo === this && this.yieldTo !== u;   // (code 1 coming up to a red: it will stop; one held for its zone stays put — not one held for this very box: it goes once it is clear)
+      const go = !(u.held && u.waitKind === 'zone') && !(u.v < 0.3 && (u.pedHold || (u.held && u.waitKind === 'move' && to > 0))) && (!ub || !ub.sig || u.lights || CITY.signal(ub.axis) === 'g'), waits = u.yieldTo === this && this.yieldTo !== u;   // (code 1 coming up to a red: it will stop; one held for its zone stays put — not one held for this very box: it goes once it is clear; one standing at its line for people on foot or for another unit has no claim either: the car goes, else it lost green after green behind a turner)
       const outBy = ub && ub.hIn === b.hIn && (u.passing || u.latOff < -0.3) && !(ub.hIn === ub.hOut && b.hIn === b.hOut);   // (out on the centre line, the same way in, one of them turning: its path crosses the lane's)
       if (ub && (to < 0 || (go && (!waits || outBy) && (to < 3 || (u.v > 1.5 && to / u.v < 3.5)))) && (boxConflict(ub, b) || outBy)) { this.boxFor = u; return true; }   // (one in the box: always; boxFor: whom it waits for — the safety net)
     }

@@ -79,7 +79,7 @@ class Heli {
   constructor(type, cs, short, pad, padH) {
     this.type = type; this.spec = HELI_TYPES[type]; this.cs = cs; this.short = short; this.air = true;
     this.radio = titleCase(cs); this.callRef = null; this.cadState = 'quarters';
-    this.pad = pad; this.padH = padH;
+    this.pad = pad; this.padH = padH; this.slOff = new V3(); this.slJump = new V3(); this.beatN = 0;   // (the searchlight on the beat: lights())
     this.model = HELI_MODELS[type](); scene.add(this.model.group);
     this.pos = new V3(pad.x, pad.y, pad.z); this.h = padH; this.v = 0; this.vy = 0; this.bank = 0; this.pitch = 0; this.rpm = 0; this.rot = 0;
     this.state = 'quarters'; this.ph = 'pad'; this.t = 0; this.goal = null; this.gy = pad.y; this.dust = 0; this.said = false;
@@ -210,7 +210,9 @@ class Heli {
       m.sl.enabled += ((this.state === 'on_scene' && this.ph === 'fly' ? 1 : 0) - m.sl.enabled) * k;
       if (this.goal && this.goal.kind === 'orbit') {
         m.group.updateMatrixWorld();
-        m.sl.holder.lookAt(_ht.set(this.goal.x + Math.sin(T * 0.31) * 9, 0, this.goal.z + Math.cos(T * 0.23) * 9));
+        if (newBeat(this) && ++this.beatN % 4 === 0) this.slJump.set(rand(-10, 10), 0, rand(-10, 10));   // (music: every 4th beat the beam snaps to a new spot)
+        const mk = clamp(musicK() * 1.5, 0, 1), jk = Math.min(1, dt * 7); this.slOff.x += (this.slJump.x - this.slOff.x) * jk; this.slOff.z += (this.slJump.z - this.slOff.z) * jk;
+        m.sl.holder.lookAt(_ht.set(this.goal.x + lerp(Math.sin(T * 0.31) * 9, this.slOff.x, mk), 0, this.goal.z + lerp(Math.cos(T * 0.23) * 9, this.slOff.z, mk)));
       }
     }
     if (m.land) m.land.enabled += ((this.ph === 'hover' || this.ph === 'descend' || (this.ph === 'fly' && this.goal.kind === 'land' && Math.hypot(this.goal.x - this.pos.x, this.goal.z - this.pos.z) < 150) ? 1 : 0) - m.land.enabled) * k;

@@ -342,11 +342,13 @@ const LOAD = { level: 0, label: 'ROUTINE', want: 0, next: 0,
 /* AUD.pulse / AUD.shimmer: the beat as a value 0..1 (up at once by the beat's strength, down in ~0.15 / 0.1 s) for whatever
    lights flash with it — a source of its own: the lights read it, they don't detect anything. AUD.gate eases 0 … 1 a few
    seconds into music (the beat effects come on with it, not with the slow LOAD). */
-const AUD = { level: 0, lastActive: -99, soundStart: -1, raw: new Float32Array(128), demo: false, heavy: 0, beat: -9, gate: 0, breath: 0,
+const AUD = { level: 0, lastActive: -99, soundStart: -1, raw: new Float32Array(128), demo: false, heavy: 0, beat: -9, gate: 0, breath: 0, drive: 1, mode: 1, eFast: 0, eSlow: 0,
   kick: { a: 0, t: -9 }, hat: { a: 0, t: -9 },
   get active() { return RT() - this.lastActive < 1.6; },
   get pulse() { return this.kick.a * Math.exp((this.kick.t - RT()) * 7); },
   get shimmer() { return this.hat.a * Math.exp((this.hat.t - RT()) * 10); } };
+const musicK = () => CFG.musicFx / 100 * AUD.gate, beatP = () => AUD.pulse * musicK();   // (the music's say on an effect / the beat's pulse, scaled)
+const newBeat = o => { if (o.lastBeat === AUD.beat) return false; o.lastBeat = AUD.beat; return T - AUD.beat < 0.1 && musicK() > 0.05; };   // (a beat this object has not seen yet, the music on)
 function RT() { return performance.now() / 1000; }   // real-time clock (independent of FPS limits)
 const BANDS = {   // (hist / fh: ring buffers of the energy and the flux, hn / fn written so far)
   low:  { from: 0, to: 4,   thr: 0.10, ratio: 1.35, gap: 0.2,  hist: new Float32Array(40), hn: 0, prev: 0, last: -9, val: 0, fh: new Float32Array(30), fn: 0, peak: 0.2, norm: 0 },
@@ -447,6 +449,10 @@ const TEMPO = { ons: new Float64Array(12), n: 0, i: 0, period: 0, next: 0, conf:
   update(dt) {
     AUD.gate += ((LOAD.music ? 1 : 0) - AUD.gate) * Math.min(1, dt * 1.2);
     AUD.breath += (BANDS.mid.norm * AUD.gate - AUD.breath) * Math.min(1, dt * 4);
+    // the track's energy now (~1.5 s) against its own last ~20 s: a quiet part / as it goes / a chorus or a drop (AUD.mode 0 / 1 / 2, with some hysteresis)
+    AUD.eFast += (AUD.level - AUD.eFast) * Math.min(1, dt / 1.5); if (!LOAD.music) AUD.eSlow = AUD.eFast; else AUD.eSlow += (AUD.level - AUD.eSlow) * Math.min(1, dt / 20);
+    const d = AUD.drive = AUD.gate > 0.5 ? AUD.eFast / Math.max(AUD.eSlow, 1e-3) : 1, m = AUD.mode;
+    AUD.mode = d > 1.25 || (m === 2 && d > 1.12) ? 2 : d < 0.7 || (m === 0 && d < 0.82) ? 0 : 1;
     if (!this.locked) return;
     const now = RT();
     if (!AUD.active || now - this.last > 8 * this.period) { this.conf = 0; this.n = 0; return; }   // (silence, or no beat for 8: unlocked)

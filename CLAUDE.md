@@ -128,7 +128,7 @@ fictional (default FAIRHAVEN).
 
 ## Rules / conventions
 - **After changing any JS/CSS file, bump the cache-buster** `?v=N` on all `<script>`/`<link>` tags in
-  `index.html` (WE's CEF caches aggressively). Current: `v=41`.
+  `index.html` (WE's CEF caches aggressively). Current: `v=42`.
 - **New WE property**: add it to `project.json`, read it in `applyUserProperties` (`main.js`) into `CFG`,
   then run `python tools/gen_properties.py`. Property `order` decides the browser-drawer group
   (0–9 camera/time, 10–19 audio/calls, 20–29 terrain & season, 30–39 panel & terminal, 40–49 units, 50–59 town).
@@ -244,7 +244,7 @@ fictional (default FAIRHAVEN).
   comes down (CAD: `OOS TRAINING` / `IN SVC`). Not free while drilling; a call that needs that type, or the load > 0.3,
   ends it early (the aerial bedded first). Only while nobody holds the apron.
 - **Light bars**: `flash(on, a)` swaps the segments' materials (merged per colour and phase: `mergeBars`) and the glow points' `userData.on` only on a change; with
-  music (`AUD.gate` > 0.5: a few seconds in) every beat swaps the sides, otherwise they alternate at ~2.4 Hz.
+  music (`AUD.gate` > 0.5: a few seconds in) the beat swaps the sides (by `AUD.mode`: see "Music on the lights"), otherwise they alternate at ~2.4 Hz.
 
 ## Pedestrians (`js/peds.js`; property `peds`, URL `?peds=`)
 - **How many**: `CFG.peds` (property `peds`, 0–160, default 60, order 43) by day; fewer at night, in the rain and in winter.
@@ -356,6 +356,8 @@ fictional (default FAIRHAVEN).
 - **Waiting claims little**: a unit stopped waiting for another mover (`wait`, kind 'move') is `held` like one at a red —
   the cars go by it (a ring of waits through a car otherwise). It drives by a car that stands waiting for it with a
   centre-to-centre check (`waits`), not the car's front / back circles; a car backs off up to 14 m.
+- **A unit standing at its line for people on foot or for another unit** (`pedHold`, `held` 'move') claims no box from a car
+  (`unitDue`): a left-turner lost green after green behind a right-turning unit held by the walkers.
 - **A committed car re-checks** the units while it is still short of the box and can stop (`unitDue`): one come up
   meanwhile (it crawled, it pulled over) and it lets go of the box. Under 6 m/s a car brakes for a unit's way even past
   its stopping point (it stops short of the hit anyway); a held unit it already gives way to keeps a 6 m claim.
@@ -437,6 +439,15 @@ fictional (default FAIRHAVEN).
   lights (`userData.pad`) size (`updateLights`), the windows (× breath) and the signs (+ shimmer at night) (`musicLights`,
   every step; their base values from `updateEnvironment`: `signK`), the panel's badge and stripe (`--beat`, `beatUI`, 20×/s,
   written on a change). No new draw calls, lights or shaders.
+- **The scenes on the beat** (`musicK()` = `musicFx` × `gate`, `beatP()` = the pulse × that, `newBeat(o)`: a beat `o` has not
+  taken yet, `main.js`): a fire flares on each beat (`FireScene` / `CarFireScene`: more flames, bigger, a puff of smoke, a
+  burst of `sparks` — small `FX.fire` particles flung up — and the `GLOW` × (1 + 0.8 pulse)); the streams come in bursts
+  (`waterArc` and the drill's deck gun: the rate × (1 + 1.2 pulse), fatter drops); Air 1's searchlight over a search snaps
+  to a new spot every 4th beat (`Heli.slJump` / `slOff`, mixed with its wander by `musicK`).
+- **The track's energy** (`TEMPO.update`): `AUD.eFast` (~1.5 s) over `AUD.eSlow` (~20 s, reset in silence) = `AUD.drive`;
+  `AUD.mode` 0 (a quiet part, < 0.7) / 1 / 2 (a chorus or a drop, > 1.25), with hysteresis. The light bars: mode 0 swap on
+  every other beat, 1 on each, 2 on each with a triple strobe (dark 70–140 ms after the beat); `musicFx` 0: each beat, no strobe.
+  Tested (`music.spec`).
 
 ## Panel & persistence (`index.html`, `style.css`, `js/main.js`, `js/persist.js`)
 - **The panel** is a flat graphite dispatch board (not FAB's radar look): a red-blue stripe, the header (a `911` badge in
