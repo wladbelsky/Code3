@@ -15,6 +15,7 @@ the terminal UI — done. 5. Scenes on site: structure fire, crash, car fire, cr
 (medevac, police) — done. 7. Civilian traffic yielding to lights and sirens — done. 8. Load from the music, persistence, the new panel (a graphite
 dispatch board), the splash and the settings drawer to match — done (see "Panel & persistence"). 9. Polish: performance (vegetation sectors, merged doors, instanced signal lamps), the animated
 preview GIF, screenshots, README — done; left: the Workshop upload (by hand, from WE) and GitHub Pages for the live demo.
+**Plan B** (three.js r187 / WebGPU, clustered lights, the beam, bloom, fewer draw calls) — done. **Plan C** (the thunderstorm) — done.
 **After stage 9** (approved, in this order): civilian headlights at night — done; drills at the station in quiet hours —
 done; routine vehicles (school bus, garbage truck, delivery van) — done; weather (rain / fog, wet reflections, more crashes) — done;
 2nd-alarm fires with the neighbouring districts' units joining — done; a police pursuit with Air 1 — done; pedestrians — done (A1 doors and goals, A2 room
@@ -128,7 +129,7 @@ fictional (default FAIRHAVEN).
 
 ## Rules / conventions
 - **After changing any JS/CSS file, bump the cache-buster** `?v=N` on all `<script>`/`<link>` tags in
-  `index.html` (WE's CEF caches aggressively). Current: `v=42`.
+  `index.html` (WE's CEF caches aggressively). Current: `v=43`.
 - **New WE property**: add it to `project.json`, read it in `applyUserProperties` (`main.js`) into `CFG`,
   then run `python tools/gen_properties.py`. Property `order` decides the browser-drawer group
   (0–9 camera/time, 10–19 audio/calls, 20–29 terrain & season, 30–39 panel & terminal, 40–49 units, 50–59 town).
@@ -337,7 +338,7 @@ fictional (default FAIRHAVEN).
 - **Pulled over**, a car stays at the curb till the unit's tail is 3 m by — 10 m while the unit is still coming back in
   off the centre line or slower than 6 m/s (it cuts in just ahead, slowing for a turn). The unit stays out on a straight
   while a car is alongside or within its stopping distance (`abreast`), whatever comes the other way in its own lane;
-  two out head-on: the one later in the roster goes back in. It starts out only with no unit coming within 60 m + 3 s.
+  two out head-on: the one later in the roster goes back in. It starts out only with no unit coming within 60 m + 3 s. A unit standing out there (`latOff` < −1.5, not waiting for that car) keeps a car it has just passed (one behind it, not alongside) at the curb (driven on ahead, it would leave no lane to come back into); standing out with a unit coming the other way (they don't fit side by side) and its own lane free beside it (`laneFree`), it tucks back in where it stands (`tuckT`).
 - **In a box it is committed to**, a car clears it: inside the box only a unit's body stops it, not the unit's way (beyond the box it gives way as ever; stopping
   mid-box for a unit still coming leaves it standing in the way of that unit).
 - **Oncoming**: a unit about to turn into the street toward the passer counts (its way 15 / 30 m on); other units'
@@ -378,7 +379,7 @@ fictional (default FAIRHAVEN).
   ahead stands (no creeping on at their pace).
 - **Crossings between units are booked** (`claim`, `crossCap`): from its stopping distance + 6 m (≥ 10) a unit books the crossing for its move, the first in range has it, and whoever crosses that move waits at the line. Decided once and early: by arrival times alone each side flipped at the last moment, both too close to stop. Standing 3 s outside the box it holds no booking (moving off, it books anew, behind whoever booked meanwhile). Within `yieldCap`'s ties, one that can no longer stop short of the meeting goes first.
 - **Don't block the box**: a unit waits at the line while something stands in its lane just past the crossing (it would stand in the cross traffic's way: a ring of waits).
-- **Rolling out onto a street** (bay, lot, driveway): 5 m/s at the curb line, giving way to anything coming along the street (a unit within ~3.5 s). **Turning left off a street** (a driveway, the lane up to the yard): gives way to whatever comes the other way within 5 s, until 8.5 m from the turn.
+- **Rolling out onto a street** (bay, lot, driveway): 5 m/s at the curb line, giving way to anything coming along the street (a unit within ~3.5 s) — or turning into it toward its path out into the lanes (`wayTo`, `EXIT_PTS`: along the other's way). **Turning left off a street** (a driveway, the lane up to the yard): gives way to whatever comes the other way within 5 s, until 8.5 m from the turn.
 - **Left turns and the centre line**: a unit does not go out to pass a car about to turn left at its next crossing (`turnerAhead`); a car in the lane does not start a turn across a unit out on the centre line beside it (`unitDue`, `outBy`), even one that waits for that car. A car halfway round something at the curb gets by before it pulls over, and stays out beside a car pulled over there; a van whose stop is over still looks behind before it comes out (`comingBy`).
 - **Beside a unit on the centre line**: a car coming the other way moves 0.6 m to the right of its lane; a car behind one about to come back in (under 35 m to go) follows it as if it were in the lane; a unit just pulling away from the curb counts as something at the curb (no pulling over into it).
 - **Safety net** (`TRAFFIC.tidy`, every 2 s): a unit that has not got 3 m on its way in 25 s while it and a car wait for
@@ -396,7 +397,7 @@ fictional (default FAIRHAVEN).
   standing > 120 s: two reds and a knot of units the safety net untangles) with the stuck detector.
 
 ## Weather (`WEATHER`, `js/terrain.js`; property `sky`, URL `?sky=`)
-- `sky`: `auto` (a roll every 15–40 min: mostly clear, rain 22 %, fog only 4–11 h) / `clear` / `rain` / `fog`. `WEATHER.rain` /
+- `sky`: `auto` (a roll every 15–40 min: mostly clear, rain ~20 %, fog only 4–11 h, a storm now and then) / `clear` / `rain` / `fog` / `storm`. `WEATHER.rain` /
   `.fog` ease 0 … 1 over a minute or so. `updateEnvironment` dims the sun and the hemisphere, greys the fog colour, closes the
   fog in, brings the street lights on sooner; the board's day line gets `· Rain` / `· Snow` / `· Fog`.
 - **Rain**: one `LineSegments` of `RAIN_N` drops round the camera target (as many drawn as it is heavy). In winter no streaks:
@@ -405,6 +406,24 @@ fictional (default FAIRHAVEN).
   crossing is not darkened twice; drawn before the additive pools), long soft smears toward the camera (`WET_D`, the camera
   is fixed at 135°) under the street lights and under every flashing unit (red / blue with its flash, `lastFlash`), the
   light pools and the headlight beams brighter. +4 draw calls, only while wet.
+- **Thunderstorm** (`sky` `storm`, plan C): `WEATHER.storm` eases 0 … 1 like the rain (a storm brings the rain to 1 too);
+  `auto` rolls it ~6 % (9 % 13–21 h, 3 % otherwise), never in winter, for 8–20 min, then rain (`after`). The light follows a
+  changing sky every 0.25 s (`WEATHER.settling`, `envSettle`); darker (sun × 0.55, sky × 0.72, fog × 0.62). Rain: `RAIN_BASE`
+  1600 drops, a storm up to `RAIN_N` 2400, slanting in the gusts (`WEATHER.gust`). **Lightning** (`WEATHER.lightning`): every
+  6–35 s 2–4 pulses within ~0.4 s → `WEATHER.flash`; `LIGHTNING` (`main.js`, every step) takes its base after
+  `updateEnvironment`'s palette and scales hemi × (1 + 3.2 f) (its colour to a cold white), sun × (1 + 1.1 f), the fog / clear
+  colour to white; back to the base exactly once over. No light added. The bolt: one `LineSegments` built in `build()` (three
+  strands, forks), placed near the top of the screen (`VIEW.groundAt`) or over the struck house, drawn only while `flash` >
+  0.12 (+1 draw call); its colour > 1 so bloom catches it at night. **Strike**: at most once a storm, ~30 % of a bolt,
+  `DISPATCH.lightning()` — a house on the screen with no call, an engine free → `newCall('structure', houseSite(h))`,
+  `c.lightning`, `LIGHTNING STRIKE` on the CAD and a caller line. **Winter: a blizzard** — twice the snowfall (the pool 5600),
+  driven by the wind, no lightning, `· Blizzard`.
+- **The dispatcher in a storm**: `mva` × (1 + 1.5 rain + 1.5 storm), `alarm` × (1 + storm); at storm > 0.3 the CAD gets
+  `WX ALERT: SEVERE THUNDERSTORM (BLIZZARD) WARNING UNTIL hhmm` and `AIR 1 GROUNDED, WX` (`DISPATCH.wxAlert`). Grounded
+  (`WEATHER.grounded`: storm > 0.5): no helicopter in a new call's `need` (nor assigned to an older one), MEDEVAC REQUEST
+  weighs 0 (asked for anyway: no call), an entrapment asks for no helicopter (`c.noAir`: the medic always transports), the pursuit goes without Air 1;
+  one already up finishes its call. People × (1 − 0.8 storm); umbrellas as in the rain. Tested (`weather.spec`); preview
+  scene `storm`.
 - The dispatcher weighs `kind: 'mva'` calls × (1 + 1.5 rain).
 
 ## Helicopters (`js/helis.js`)

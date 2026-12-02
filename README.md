@@ -68,6 +68,13 @@ build against this one (r187, WebGPU); a discrete GPU has plenty of headroom eit
 - **Weather**: it changes now and then (or set it to clear, rain or fog). Rain greys the sky and brings the street lights on
   early, the roads go dark and shine with the street lights and the red and blue of the light bars, and there are more
   crashes. In winter it snows harder instead; fog comes in the mornings.
+- **Thunderstorms** now and then on summer afternoons (or set **Weather** to Thunderstorm): the sky goes dark, the rain
+  comes down harder and slants in the gusts, lightning lights up the whole town and a bolt comes down at the edge of the
+  screen. The CAD gets a severe thunderstorm warning; Air 1 and Medevac 1 stay on the ground (the medics take the trapped
+  to the ER themselves), there are more crashes and fire alarms, fewer people out — and now and then the lightning strikes
+  a house and sets it on fire. In winter a storm is a blizzard: twice the snow, driven by the wind.
+
+![A thunderstorm at dusk](screenshots/storm.jpg)
 - **Town name** property: on the station, police, hospital and school signs and on the panel.
 - **Pedestrians**: people walk from door to door — out of the houses and apartments to the
   school and the shops in the morning, home in the evening, round the park's gazebo in between; they cross on the green

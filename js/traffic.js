@@ -103,8 +103,9 @@ class Civ {
   /* the code-3 unit coming up on it, if any (lights on, moving, within 70 m behind / toward it, near its line, going on past) */
   siren() {
     for (const u of MOVERS) {
-      if (!u.lights || !u.model.group.visible || u.v < 2 || (u.state !== 'responding' && u.state !== 'transporting')) continue;
+      if (!u.lights || !u.model.group.visible || (u.state !== 'responding' && u.state !== 'transporting')) continue;
       const dx = this.pos.x - u.pos.x, dz = this.pos.z - u.pos.z, c = Math.cos(u.pos.h), s = Math.sin(u.pos.h), along = dx * c + dz * s;
+      if (u.v < 2) { if (this.pulled && u.wait !== this && u.latOff < -1.5 && along > -(u.len + this.len) / 2 - 10 && along < -(u.len + this.len) / 2 + 1 && Math.abs(-dx * s + dz * c) < 8) return u; continue; }   // (standing out on the centre line just past it: it stays at the curb — driven on ahead, it would leave the unit no lane to tuck back into; one still alongside goes on)
       const by = u.latOff < -0.3 || u.v < 6 ? 10 : 3;   // (till its tail is by — well by while it is still coming back in off the centre line or slowing just ahead)
       if (along > -(u.len + this.len) / 2 - by && along < 70 && Math.abs(-dx * s + dz * c) < 30 && (!u.way || u.way.len - u.way.s > along + 30)) return u;   // (not one stopping right here: drive on out of its way)
     }

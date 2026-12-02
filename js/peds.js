@@ -110,7 +110,7 @@ const PEDS = {
   wanted() {
     const d = getNow(), h = d.getHours() + d.getMinutes() / 60;
     const k = h < 5 ? 0.06 : h < 8 ? lerp(0.06, 1, (h - 5) / 3) : h < 19 ? 1 : lerp(1, 0.1, (h - 19) / 5);
-    return Math.min(this.max, Math.round(Math.max(0, CFG.peds) * k * (1 - 0.55 * WEATHER.rain) * (seasonNow() === 'winter' ? 0.75 : 1)));
+    return Math.min(this.max, Math.round(Math.max(0, CFG.peds) * k * (1 - 0.55 * WEATHER.rain) * (1 - 0.8 * WEATHER.storm) * (seasonNow() === 'winter' ? 0.75 : 1)));
   },
   build() {
     const q = new URLSearchParams(location.search), sys = Math.random;

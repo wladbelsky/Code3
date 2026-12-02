@@ -7,6 +7,7 @@
    updates while working, released one by one once the call's dwell has run (first arrival + dwell), available,
    in quarters. A call closes once every unit has cleared it.                                                      */
 const MAX_CALLS = 6, TRANSPORTS = new Set(['medical', 'mva']), ALARM2_UNITS = ['engine', 'ladder', 'engine', 'medic'];
+const _lp = new V3();
 const callName = c => c.type.name + (c.second ? ' · 2ND ALARM' : '');
 const CALL_STATUS = { pending: 'PENDING', holding: 'HOLDING', dispatched: 'DISPATCHED', onscene: 'ON SCENE', clearing: 'CLEARING', closed: 'CLOSED' };
 const DISPATCH = {
@@ -20,14 +21,33 @@ const DISPATCH = {
   /* a call type by the load tier's weights, among those whose first unit type has someone free */
   pickType() {
     const tier = LOAD_TIERS.indexOf(loadTier()), c = Object.entries(INCIDENT_TYPES).filter(([, t]) => t.w[tier] > 0 && this.free(t.units[0]).length && (t.kind !== 'pursuit' || pursuitReady()) && (t.kind !== 'foot' || footReady()));
-    const w = t => t.w[tier] * (t.kind === 'mva' ? 1 + 1.5 * WEATHER.rain : 1);   // (crashes: more in the rain)
+    const W = WEATHER, w = t => t.w[tier] * (t.kind === 'mva' ? 1 + 1.5 * W.rain + 1.5 * W.storm : t.kind === 'alarm' ? 1 + W.storm : t.kind === 'air' && W.grounded ? 0 : 1);   // (crashes: more in the rain and the storm; fire alarms in the storm; no medevac flights then)
     let r = Math.random() * c.reduce((s, [, t]) => s + w(t), 0);
     for (const [k, t] of c) if ((r -= w(t)) <= 0) return k;
     return c.length ? c[c.length - 1][0] : null;
   },
-  newCall(key) {
-    const type = INCIDENT_TYPES[key], s = pickSite(pick(type.at), this.open.map(c => c.site)); if (!s) return null;
+  /* the storm comes in: the warning on the CAD, the helicopters grounded */
+  wxAlert(blizzard, left) {
+    const until = new Date(cadNow().getTime() + (left != null ? left : 45 * 60) * 1000), hh = String(until.getHours()).padStart(2, '0'), mm = String(until.getMinutes()).padStart(2, '0');
+    RADIO.say('CAD', `WX ALERT: ${blizzard ? 'BLIZZARD' : 'SEVERE THUNDERSTORM'} WARNING UNTIL ${hh}${mm}`, 'sys');
+    RADIO.say('CAD', 'AIR 1 GROUNDED, WX', 'sys');
+  },
+  /* lightning has struck a house: a fire called in there (a house on the screen with no call; an engine free) — its house, or null */
+  lightning() {
+    if (!this.free('engine').length || this.open.length >= this.maxOpen()) return null;
+    const busy = this.open.map(c => c.site), off = h => { const n = VIEW.ndc(_lp.set(h.x, 4, h.z)); return Math.max(Math.abs(n.x), Math.abs(n.y)); };
+    const hs = CITY.houses.filter(h => !busy.some(b => b.house === h || (b.ax === 'ew' && Math.abs(b.a - h.x) < 70 && Math.abs(b.at - CITY_LAYOUT.streets.find(st => st.name === h.street).z) < 1)));
+    if (!hs.length) return null;
+    const on = hs.filter(h => off(h) < 0.85), h = on.length ? pick(on) : hs.reduce((a, b) => off(a) <= off(b) ? a : b);   // (on the screen; none there: the nearest to it)
+    const c = this.newCall('structure', houseSite(h)); if (!c) return null;
+    c.lightning = true; RADIO.say('CAD', `#${c.id}  LIGHTNING STRIKE`, 'sys'); RADIO.say('DISPATCH', radioLine(['Caller reports a lightning strike, smoke from the roof, {A}.', 'Report of lightning hitting a house, {A}. Flames showing.'], this.vars(c, c.units[0] || UNITS[0])), 'disp', 2);
+    return { x: h.x, z: h.z, h: 8 };
+  },
+  newCall(key, site) {   // (site: a given one — the house the lightning struck)
+    const type = INCIDENT_TYPES[key], s = site || pickSite(pick(type.at), this.open.map(c => c.site)); if (!s) return null;
     const need = type.late ? [] : [...type.units]; for (const [u, p] of type.extra || []) if (Math.random() < p) need.push(u);   // (late: its scene asks for them)
+    if (WEATHER.grounded) for (let i = need.length - 1; i >= 0; i--) if (HELI_TYPES[need[i]]) need.splice(i, 1);   // (the storm: the helicopters stay on the ground)
+    if (!type.late && !need.length) return null;   // (a medevac request in the storm: nobody to send)
     const c = { id: `26-${110341 + this.seq++}`, key, type, site: s, need, units: [], t: T, status: 'pending', arrived: null, dwell: rand(...type.dwell), updates: 0, detail: type.details ? pick(type.details) : '', strike: type.kind === 'structure' && Math.random() < lerp(0.25, 0.7, LOAD.level) };
     this.calls.push(c); PERSIST.count(c);
     SCENES.open(c);
@@ -52,6 +72,7 @@ const DISPATCH = {
     const have = c.units.filter(u => !u.aid).map(u => u.type), got = [];
     for (const t of c.need) {
       const i = have.indexOf(t); if (i >= 0) { have.splice(i, 1); continue; }
+      if (HELI_TYPES[t] && WEATHER.grounded) continue;   // (asked for before the storm: not now)
       const u = this.free(t)[0]; if (!u) continue;
       u.callRef = c; c.units.push(u); got.push(u);
       u.dispatch(u.air ? c.site : siteDest(c.site, this.freeSlot(c, u)));   // (a helicopter: the site itself)
@@ -122,7 +143,7 @@ const DISPATCH = {
         if (c.relT <= 0 && there.length) {   // the chief clears last
           const u = there.find(u => u.aid) || there.find(u => u.type !== 'chief') || there[0];   // (the neighbours go first)
           if (u.aerialK > 0.01) { u.aerialWant = 0; c.relT = 1; }   // the aerial is bedded first
-          else if (u.type === 'medic' && TRANSPORTS.has(c.type.kind) && !c.transported && Math.random() < 0.7) {   // the patient goes to the ER
+          else if (u.type === 'medic' && TRANSPORTS.has(c.type.kind) && !c.transported && (c.noAir || Math.random() < 0.7)) {   // the patient goes to the ER
             c.transported = true; const code3 = Math.random() < 0.25;
             RADIO.say(u.radio, radioLine(code3 ? ['{U}, transporting one to {H}, priority one.', '{U}, emergent to {H} with one.'] : ['{U}, transporting one to {H}, non-emergent.', '{U}, en route to {H} with one, stable.'], this.vars(c, u)), 'ems', 1);
             u.callRef = null; u.transport(code3); c.relT = rand(3, 7);
@@ -150,7 +171,8 @@ const DISPATCH = {
       if (c.arrived == null) {
         c.arrived = T; c.status = 'onscene'; c.nextUpdate = T + rand(14, 26);
         RADIO.say(u.radio, radioLine(ON_SCENE[svc === 'pd' && c.type.svc !== 'pd' ? 'pd' : c.type.kind], v), svc, 1);
-        if (c.type.air) { RADIO.say(u.radio, radioLine(REQ_AIR_LINES, v), svc, 1); c.need.push(c.type.air); }   // the first in asks for the helicopter
+        if (c.type.air && !WEATHER.grounded) { RADIO.say(u.radio, radioLine(REQ_AIR_LINES, v), svc, 1); c.need.push(c.type.air); }   // the first in asks for the helicopter (not in a storm: the medic takes the patient)
+        else if (c.type.air) c.noAir = true;
         if (c.strike) c.strikeAt = T + rand(14, 28);
       } else if (u.aid && c.type.kind === 'structure') RADIO.say(u.radio, radioLine(svc === 'ems' ? ALARM2_LINES.arriveEms : ALARM2_LINES.arrive, v), svc);
       else if (Math.random() < 0.5) RADIO.say(u.radio, radioLine(svc === 'pd' ? ON_SCENE.pd : ['{U} on scene.', '{U} arriving.'], v), svc);

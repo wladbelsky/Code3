@@ -124,7 +124,7 @@ const TERRAIN = {
   buildWeather(season) {
     const kind = season === 'winter' ? 'snow' : season === 'autumn' ? 'leaves' : null;
     if (!this.weather) {
-      const n = 2800;   // (room for the heaviest snowfall: ~345 flakes/s, ~8 s in the air)
+      const n = 5600;   // (room for the heaviest snowfall: ~690 flakes/s in a blizzard, ~8 s in the air)
       const aPos = new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3).setUsage(THREE.DynamicDrawUsage), aCol = new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3).setUsage(THREE.DynamicDrawUsage);
       const pts = pointSprites(aPos, aCol, { size: 3, map: TEX.soft, blending: THREE.NormalBlending, fog: true, opacity: 0.9 }); pts.renderOrder = 2; scene.add(pts);   // (point sprites, models.js)
       pts.aPos = aPos; pts.aCol = aCol;
@@ -139,12 +139,13 @@ const TERRAIN = {
     const on = w.kind && CFG.weather; w.pts.visible = !!on;
     if (!on) return;
     const P = w.pts.aPos.array, C = w.pts.aCol.array, snow = w.kind === 'snow';
-    w.acc += dt * (snow ? 115 * (1 + 2 * WEATHER.rain) : 26);   // (heavier in the winter's "rain")
+    w.acc += dt * (snow ? 115 * (1 + 2 * WEATHER.rain) * (1 + WEATHER.storm) : 26);   // (heavier in the winter's "rain", twice that in a blizzard)
     while (w.acc > 1) {
       w.acc--; const i = w.next; w.next = (w.next + 1) % w.n;
       const p = VIEW.groundAt(rand(-1.15, 1.15), rand(-1.2, 1.3), 0);
       P[i * 3] = p.x + rand(-20, 20); P[i * 3 + 1] = rand(35, 75); P[i * 3 + 2] = p.z + rand(-20, 20);
-      w.v[i * 3] = WIND.x * (snow ? 2 : 3.5); w.v[i * 3 + 1] = snow ? -rand(5.5, 8.5) : -rand(3, 5); w.v[i * 3 + 2] = WIND.z * (snow ? 2 : 3.5);
+      const wk = snow ? 2 + 7 * WEATHER.storm * WEATHER.gust : 3.5 + 4 * WEATHER.storm;   // (a blizzard: driven by the wind)
+      w.v[i * 3] = WIND.x * wk; w.v[i * 3 + 1] = snow ? -rand(5.5, 8.5) : -rand(3, 5); w.v[i * 3 + 2] = WIND.z * wk;
       w.life[i] = 1; w.ph[i] = rand(0, TAU);
       const c = snow ? _tc.setRGB(0.8, 0.82, 0.86) : _tc.setHex(pick(SEASONS.autumn.leaf));
       C[i * 3] = c.r; C[i * 3 + 1] = c.g; C[i * 3 + 2] = c.b;
@@ -161,15 +162,23 @@ const TERRAIN = {
 };
 const WUP_T = new V3(0, 1, 0), VEG_SCALE = 3.2;   // the vegetation was made for 1 unit = 10 m (Forward Air Base); here 1 unit = 1 m
 
-/* ===== Weather: clear, rain or fog (property `sky`; 'auto': it changes every 15–40 min — mostly clear, rain now and
-   then, fog only in the morning; in winter the rain is snow: the snowfall thickens). WEATHER.rain / .fog ease 0 … 1 over
-   a minute or so; main.js dims the light, greys the sky, closes the fog in and wets the roads (the light pools and the
-   beams brighter); the dispatcher has more crashes in the rain. The rain: streaks falling round the screen centre — one
-   LineSegments, a fixed pool of drops, as many drawn as the rain is heavy. ===== */
-const RAIN_N = 1600, WET_BARS = 32, _wv = new V3(), _wm = new THREE.Matrix4(), _wc = new THREE.Color(), _ws = new V3(), _wp = new V3();
+/* ===== Weather: clear, rain, fog or a thunderstorm (property `sky`; 'auto': it changes every 15–40 min — mostly clear,
+   rain now and then, fog only in the morning, a storm now and then in the afternoon (8–20 min, then rain); in winter the
+   rain is snow: the snowfall thickens, and a storm is a blizzard — twice the snow, the wind, no lightning).
+   WEATHER.rain / .fog / .storm ease 0 … 1 over a minute or so; main.js dims the light, greys the sky, closes the fog in
+   and wets the roads (the light pools and the beams brighter); the dispatcher has more crashes in the rain. The rain:
+   streaks falling round the screen centre — one LineSegments, a fixed pool of drops, as many drawn as the rain is heavy
+   (more and slanting in the gusts in a storm). Lightning (`flash`, 0 … 1): 2–4 pulses within ~0.4 s every 6–35 s —
+   main.js brightens the sky light and the fog with it (no new light); the bolt is one LineSegments built here, near
+   the top of the screen (or over a house it strikes), drawn only while it flashes. ===== */
+const RAIN_N = 2400, RAIN_BASE = 1600, WET_BARS = 32, _wv = new V3(), _wm = new THREE.Matrix4(), _wc = new THREE.Color(), _ws = new V3(), _wp = new V3();
 const WET_D = new V3(), _wq = new THREE.Quaternion();   // (a reflection runs toward the camera, down the screen: WEATHER.aimWet)
 const WEATHER = {
-  kind: 'clear', rain: 0, fog: 0, timer: rand(300, 1200), mesh: null, drops: null, film: null, lamps: null, bars: null, gloss: false,
+  kind: 'clear', rain: 0, fog: 0, storm: 0, after: null, timer: rand(300, 1200), mesh: null, drops: null, film: null, lamps: null, bars: null, gloss: false,
+  flash: 0, pulses: [], boltT: rand(6, 20), bolt: null, boltAt: null, struck: false, settling: false, gust: 0, alerted: false,
+  get blizzard() { return TERRAIN.season === 'winter'; },
+  /* the helicopters stay on the ground in a storm (no new flights: one up finishes its call and comes home) */
+  get grounded() { return this.storm > 0.5; },
   build() {
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(RAIN_N * 6), 3));
     const m = new THREE.LineBasicMaterial({ color: 0xd4e0ee, transparent: true, opacity: 0, depthWrite: false, fog: false });
@@ -189,6 +198,15 @@ const WEATHER = {
     this.lamps = new THREE.InstancedMesh(sg, smear(0xffb870), CITY.pools.length);
     this.bars = new THREE.InstancedMesh(sg, smear(0xffffff), WET_BARS); this.bars.count = 0; this.bars.setColorAt(0, _wc.setHex(0xffffff));
     for (const o of [this.lamps, this.bars]) { o.frustumCulled = false; o.renderOrder = 1; o.visible = false; scene.add(o); }
+    // the bolt: a jagged channel from y 0 to 1 (scaled to its height) with a few forks, three strands side by side (1 px lines)
+    const bv = [], seg = (a, b) => bv.push(a[0], a[1], a[2], b[0], b[1], b[2]);
+    const r = () => Math.random() - 0.5, chan = (p, n, dy, wob) => { const pts = [p]; for (let i = 0; i < n; i++) { const q = pts[pts.length - 1]; pts.push([q[0] + r() * wob, q[1] - dy, q[2] + r() * wob]); } return pts; };
+    const main = chan([0, 1, 0], 26, 1 / 26, 0.09);
+    for (const d of [[0, 0], [0.006, 0], [0, 0.006]]) for (let i = 0; i + 1 < main.length; i++) seg([main[i][0] + d[0], main[i][1], main[i][2] + d[1]], [main[i + 1][0] + d[0], main[i + 1][1], main[i + 1][2] + d[1]]);
+    for (const k of [5, 9, 14, 18]) { const f = chan(main[k], 4 + (k % 3) * 2, 0.025, 0.12); for (let i = 0; i + 1 < f.length; i++) seg(f[i], f[i + 1]); }
+    const bg = new THREE.BufferGeometry(); bg.setAttribute('position', new THREE.Float32BufferAttribute(bv, 3));
+    this.bolt = new THREE.LineSegments(bg, new THREE.LineBasicMaterial({ color: new THREE.Color(2.6, 2.7, 3.2), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
+    this.bolt.frustumCulled = false; this.bolt.renderOrder = 8; this.bolt.visible = false; scene.add(this.bolt);
   },
   /* WebGPU (clustered lights, main.js): the film turns glossy — the light bars, lamps and fires shine on the wet road */
   glossy() {
@@ -199,7 +217,8 @@ const WEATHER = {
   },
   roll() {
     const h = getNow().getHours(), r = Math.random();
-    return r < 0.22 ? 'rain' : r < 0.36 && h >= 4 && h < 11 ? 'fog' : 'clear';
+    if (!this.blizzard && r < (h >= 13 && h < 21 ? 0.09 : 0.03)) return 'storm';   // (~6 % of the rolls, mostly in the afternoon; not in winter)
+    return r < 0.24 ? 'rain' : r < 0.38 && h >= 4 && h < 11 ? 'fog' : 'clear';
   },
   /* the reflections run toward the camera: aimed again whenever it has turned (property camerarotate) */
   aimWet() {
@@ -222,19 +241,45 @@ const WEATHER = {
     }
     B.count = n; B.instanceMatrix.needsUpdate = true; B.instanceColor.needsUpdate = true;
   },
+  /* lightning: a bolt every 6–35 s while the storm is up (not a blizzard): 2–4 pulses within ~0.4 s; the first strong one
+     may strike a house on the screen (at most once a storm, ~30 %): a fire called in (DISPATCH.lightning) */
+  lightning(dt, winter) {
+    const B = this.bolt;
+    if (this.storm > 0.5 && !winter && (this.boltT -= dt) <= 0) {
+      this.boltT = rand(6, 35); const k = this.storm * rand(0.6, 1), n = 2 + Math.floor(Math.random() * 3);
+      this.pulses = []; for (let i = 0, t = 0; i < n; i++, t += rand(0.07, 0.14)) this.pulses.push({ t: T + t, a: k * (i ? rand(0.4, 0.9) : 1) });
+      let at = null;
+      if (!this.struck && Math.random() < 0.3 && CFG.calls > 0) { const h = DISPATCH.lightning(); if (h) { this.struck = true; at = _wp.set(h.x, h.h || 7, h.z); } }
+      if (!at) at = VIEW.groundAt(rand(-0.85, 0.85), rand(0.55, 0.9), 0, _wp);
+      const H = at.y > 0 ? 160 : 220; B.position.set(at.x, at.y, at.z); B.scale.set(rand(14, 22), H, rand(14, 22)); B.rotation.y = rand(0, TAU); this.boltAt = at.y > 0 ? { x: at.x, z: at.z } : null;
+    }
+    let f = 0; for (const p of this.pulses) if (T >= p.t) f = Math.max(f, p.a * Math.exp(-(T - p.t) / 0.06));
+    if (this.pulses.length && T > this.pulses[this.pulses.length - 1].t + 0.5) this.pulses = [];
+    this.flash = f < 0.01 ? 0 : f;
+    B.visible = this.flash > 0.12; if (B.visible) B.material.opacity = Math.min(1, this.flash * 1.4);
+  },
   update(dt) {
     if (!this.mesh) this.build();
-    if (CFG.sky !== 'auto') this.kind = CFG.sky;
-    else if ((this.timer -= dt) <= 0) { this.timer = rand(900, 2400); this.kind = this.roll(); }
-    const winter = TERRAIN.season === 'winter';
-    this.rain += clamp((this.kind === 'rain' ? 1 : 0) - this.rain, -dt / 60, dt / 60);
+    if (CFG.sky !== 'auto') { this.kind = CFG.sky; this.after = null; }
+    else if ((this.timer -= dt) <= 0) {
+      if (this.after) { this.kind = this.after; this.after = null; this.timer = rand(600, 1500); }   // (after a storm: rain)
+      else { this.kind = this.roll(); this.timer = this.kind === 'storm' ? rand(480, 1200) : rand(900, 2400); if (this.kind === 'storm') this.after = 'rain'; }
+    }
+    const winter = this.blizzard, r0 = this.rain, f0 = this.fog, s0 = this.storm;
+    this.rain += clamp((this.kind === 'rain' || this.kind === 'storm' ? 1 : 0) - this.rain, -dt / 60, dt / 60);
     this.fog += clamp((this.kind === 'fog' ? 1 : 0) - this.fog, -dt / 90, dt / 90);
+    this.storm += clamp((this.kind === 'storm' ? 1 : 0) - this.storm, -dt / 60, dt / 60);
+    this.settling = this.rain !== r0 || this.fog !== f0 || this.storm !== s0;   // (main.js: the light followed every 0.25 s meanwhile)
+    if (this.storm > 0.3 && !this.alerted) { this.alerted = true; this.struck = false; DISPATCH.wxAlert(this.storm > 0 && winter, this.kind === 'storm' && CFG.sky === 'auto' ? this.timer : null); }
+    else if (this.storm < 0.05) this.alerted = false;
+    this.gust = 0.55 + 0.45 * Math.sin(T * 0.37) * Math.sin(T * 0.11 + 1.3);   // (slow gusts)
+    this.lightning(dt, winter);
     this.wetRoads();
-    const k = winter ? 0 : this.rain, n = Math.round(RAIN_N * k), M = this.mesh;
+    const k = winter ? 0 : this.rain, n = Math.round(lerp(RAIN_BASE, RAIN_N, this.storm) * k), M = this.mesh;
     M.visible = n > 0; if (!n) return;
-    M.material.opacity = lerp(0.55, 0.6, ENV.night) * Math.min(1, k * 1.5);
+    M.material.opacity = lerp(0.55, 0.6, ENV.night) * Math.min(1, k * 1.5) * (1 + 0.25 * this.storm);
     const P = M.geometry.attributes.position.array, D = this.drops, c = CAM_TGT, half = VIEW_H * 100 / CFG.zoom * 1.6;
-    const vx = WIND.x * 2.5, vz = WIND.z * 2.5, vy = -26;
+    const wk = 2.5 + 7 * this.storm * this.gust, vx = WIND.x * wk, vz = WIND.z * wk, vy = -26 - 6 * this.storm;   // (slanting in the gusts)
     for (let i = 0; i < n; i++) {
       let x = D[i * 3], y = D[i * 3 + 1], z = D[i * 3 + 2];
       if (!this.started[i] || y < 0 || Math.abs(x - c.x) > half || Math.abs(z - c.z) > half) {   // (a new drop somewhere over the screen)

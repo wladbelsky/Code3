@@ -119,7 +119,7 @@ test('a fire on the beat: flames and sparks flare on it, the streams come in bur
     CFG.musicFx = fx; const n = { fire: 0, sparks: 0, near: 0, far: 0, tNear: 0, tFar: 0 }, f = FX.fire.spawn, w = FX.water.spawn;
     FX.fire.spawn = function (p, o) { n.fire++; if (o.color === 0xffd070) n.sparks++; return f.apply(this, arguments); };
     FX.water.spawn = function () { if (T - AUD.beat < 0.12) n.near++; else if (T - AUD.beat > 0.25) n.far++; return w.apply(this, arguments); };   // (per step: right after a beat / well after it)
-    for (let i = 0; i < 120; i++) { __t.sim(0.05, { audio: true }); const q = T - AUD.beat; if (q < 0.12) n.tNear++; else if (q > 0.25) n.tFar++; }
+    for (let i = 0; i < 240; i++) { __t.sim(0.05, { audio: true }); const q = T - AUD.beat; if (q < 0.12) n.tNear++; else if (q > 0.25) n.tFar++; }
     FX.fire.spawn = f; FX.water.spawn = w; return n;
   }, fx);
   const on = await run(100), off = await run(0);
@@ -127,7 +127,7 @@ test('a fire on the beat: flames and sparks flare on it, the streams come in bur
   expect(off.sparks).toBe(0);
   const burst = r => (r.near / r.tNear) / (r.far / r.tFar);   // (water per step right after a beat over water per step well after it)
   expect(burst(on), 'the streams in bursts').toBeGreaterThan(1.3);
-  expect(burst(off)).toBeLessThan(1.15);
+  expect(burst(off)).toBeLessThan(1.15);   // (12 s each: over 6 the streams coming and going alone moved it by 0.15)
 });
 
 test('the light bars follow the track: every other beat in a quiet part, a strobe on each in a loud one', async ({ wp }) => {

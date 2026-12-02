@@ -211,6 +211,10 @@ const WE_PROPERTIES = {
    {
     "label": "Fog",
     "value": "fog"
+   },
+   {
+    "label": "Thunderstorm (a blizzard in winter)",
+    "value": "storm"
    }
   ]
  },

@@ -243,9 +243,12 @@ class Unit {
     const rem = w.len - w.s, out = this.latOff < -0.3;
     const straight = Math.abs(angleWrap(w.at(Math.min(w.len, w.s + 25), _ub).h - p.h)) < 0.2;   // (a turn within 25 m: slowly, and back in first if a car is coming the other way)
     const abreast = out && this.civAhead(this.len / 2 + 3 + this.v * this.v / 8);   // (alongside a car pulled over or too close to stop behind it: out until it is by, whatever comes the other way in its lane — not one out on the centre line too)
-    const pass = this.passing = this.lights && (this.state === 'responding' || this.state === 'transporting') && !w.rev && alongStreet(p.x, p.z, p.h) &&
+    // standing out there with a unit coming the other way (they don't fit side by side) and the lane beside it free: back in where it stands
+    if (out && this.v < 0.5 && this.wait && this.wait.way && Math.cos(this.wait.pos.h - p.h) < -0.5 && this.laneFree()) this.tuckT = T;
+    const tuck = T - (this.tuckT || -9) < 3;
+    const pass = this.passing = !tuck && this.lights && (this.state === 'responding' || this.state === 'transporting') && !w.rev && alongStreet(p.x, p.z, p.h) &&
       (abreast ? !this.oncoming(0, true) : !this.oncoming(straight ? 0 : 40) && !this.centreBlocked() && !this.turnerAhead() && ((rem > 40 && this.civAhead(60)) || (out && (rem > 25 ? this.civAhead(60) : this.civAhead(this.len / 2 + 3)))));   // (once out, until it is by; near the end only while one is still alongside)
-    const ls = (this.v > 0.3 ? clamp(this.v * 0.4, 0.5, 2) : 0) * dt;   // (sideways only while rolling)
+    const ls = (this.v > 0.3 ? clamp(this.v * 0.4, 0.5, 2) : tuck ? 0.8 : 0) * dt;   // (sideways only while rolling — or tucking back in)
     this.latOff = (this.latOff || 0) + clamp((pass ? -LANE_OFF : 0) - (this.latOff || 0), -ls, ls);
     if (out && rem < 20) { const c = Math.max(1.5, Math.sqrt(6 * Math.max(0, rem - 10))); if (c < vt) vt = c; }   // (a crawl back in, not to the curb from the centre line)
     if (out && !straight && vt > 4) vt = 4;   // (nor into a turn)
@@ -285,6 +288,12 @@ class Unit {
   roomBehind(m) {
     const c = Math.cos(this.pos.h), s = Math.sin(this.pos.h); if (!this.way || this.way.s < m) return false;
     return ![...MOVERS, ...CIVS].some(o => { if (o === this || !o.model.group.visible) return false; const dx = o.pos.x - this.pos.x, dz = o.pos.z - this.pos.z, along = dx * c + dz * s; return along < 0 && along > -(m + this.len / 2 + o.len / 2) && Math.abs(-dx * s + dz * c) < (this.wid + o.wid) / 2 + 0.3; });
+  }
+  /* nothing in its own lane beside it (out on the centre line: room to tuck back in) */
+  laneFree() {
+    const c = Math.cos(this.pos.h), s = Math.sin(this.pos.h), lo = this.latOff || 0;
+    return ![...MOVERS, ...CIVS].some(o => { if (o === this || !(o.on || (o.model && o.model.group.visible))) return false; const dx = o.pos.x - this.pos.x, dz = o.pos.z - this.pos.z, along = dx * c + dz * s, lat = -dx * s + dz * c + lo;
+      return Math.abs(along) < (this.len + o.len) / 2 + 0.8 && Math.abs(lat) < (this.wid + o.wid) / 2 + 0.2; });
   }
   /* a civilian car ahead in its lane or at its curb (within `range` m, or still alongside) */
   civAhead(range) {
@@ -412,10 +421,11 @@ class Unit {
     this.enterHeld = false;
     if (!inStreet(this.pos.x, this.pos.z)) for (let k = 1; k <= 14 && w.s + k <= w.len; k++) {
       const e = w.at(w.s + k, _ub); if (!inStreet(e.x, e.z)) continue;
+      EXIT_PTS.length = 0; for (let m = 0; m <= 10 && w.s + k + m <= w.len; m += 2) { const q = w.at(w.s + k + m, _uc); EXIT_PTS.push(q.x, q.z); } w.at(w.s + k, _ub);   // (its path out into the lanes)
       for (const o of [...CIVS, ...MOVERS]) {   // (a unit going by too: at speed it could not stop for one rolling out)
         if (o === this || o.on === false || !o.model.group.visible) continue;
         const dx = e.x - o.pos.x, dz = e.z - o.pos.z, d = Math.hypot(dx, dz);
-        if (o.v > 2 && d < Math.max(35, o.v * 3.5) && d > 1 && dx * Math.cos(o.pos.h) + dz * Math.sin(o.pos.h) > d * 0.7 && d / o.v < (o.spec ? 3.5 : 2.5)) {
+        if (o.v > 2 && d < Math.max(35, o.v * 3.5) && d > 1 && (dx * Math.cos(o.pos.h) + dz * Math.sin(o.pos.h) > d * 0.7 ? d : o.way && !o.way.rev ? wayTo(o.way, EXIT_PTS, d + 12) : Infinity) / o.v < (o.spec ? 3.5 : 2.5)) {   // (heading for it — or turning into the street toward it: along its way)
           const c = Math.sqrt(7 * Math.max(0, k - this.len / 2 - 1)); if (c < cap) { cap = c; this.yieldTo = o; this.enterHeld = true; }
         }
       }
@@ -611,6 +621,12 @@ const VISITOR_ROSTER = [['engine', 'ENGINE 31', 'county'], ['rescue', 'RESCUE 31
 let VISITORS = [];
 const _ve = new V3();
 /* a street end off the screen: the first 25 m step past the screen's edge ({ ax, at, a, sg: the side of town }) */
+/* how far along a way (from where it is now, up to R m) it passes within 3 m of one of the points pts [x, z, …] — Infinity if it doesn't */
+const EXIT_PTS = [];
+function wayTo(way, pts, R) {
+  for (let j = 0; j <= R && way.s + j <= way.len; j += 1.5) { const q = way.at(way.s + j, _uc); for (let i = 0; i < pts.length; i += 2) if (Math.hypot(q.x - pts[i], q.z - pts[i + 1]) < 3) return Math.max(j, 1); }
+  return Infinity;
+}
 function offEnd() {
   const L = CITY_LAYOUT, ew = Math.random() < 0.5, at = ew ? pick(L.streets).z : pick(L.avenues).x, sg = Math.random() < 0.5 ? -1 : 1;
   let a = 175; for (; a < L.ext - 40; a += 25) { const p = ew ? _ve.set(sg * a, 0, at) : _ve.set(at, 0, sg * a); if (!VIEW.onScreen(p, 0.12)) break; }

@@ -258,9 +258,9 @@ function updateEnvironment() {
   hemi.color.copy(k.hs); hemi.groundColor.copy(k.hg).lerp(_hg, 0.6); hemi.intensity = k.hi * LIGHT_K;
   scene.fog.color.copy(k.fog);
   // the weather: rain dims the sun and greys the sky (the lights come on sooner); fog closes in
-  const wr = WEATHER.rain, wf = WEATHER.fog, oc = Math.max(wr * 0.9, wf);
-  sunLight.intensity *= lerp(1, 0.3, Math.max(wr, wf * 0.7)); hemi.intensity *= lerp(1, 0.82, oc);
-  scene.fog.color.lerp(_hg.copy(WX_NIGHT).lerp(WX_DAY, smoothstep(-8, 0, sp.elev)), oc * 0.75); renderer.setClearColor(scene.fog.color);   // (grey by day, dark at night, eased through dusk: a snap would show across the screen)
+  const wr = WEATHER.rain, wf = WEATHER.fog, ws = WEATHER.storm, oc = Math.max(wr * 0.9, wf, ws);
+  sunLight.intensity *= lerp(1, 0.3, Math.max(wr, wf * 0.7)) * lerp(1, 0.55, ws); hemi.intensity *= lerp(1, 0.82, oc) * lerp(1, 0.72, ws);   // (a storm: darker still)
+  scene.fog.color.lerp(_hg.copy(WX_NIGHT).lerp(WX_DAY, smoothstep(-8, 0, sp.elev)), oc * 0.75).multiplyScalar(lerp(1, 0.62, ws)); renderer.setClearColor(scene.fog.color);   // (grey by day, dark at night, eased through dusk: a snap would show across the screen)
   scene.fog.near = CAM_D - lerp(40, 70, wf); scene.fog.far = CAM_D + lerp(560, 90, wf);
   ENV.smokeTint.copy(k.smoke);
   ENV.dustTint.setHex(S.ground).lerp(k.smoke, 0.45);
@@ -274,7 +274,18 @@ function updateEnvironment() {
   CITY.bayLight.emissive.setHex(0xfff0d0).multiplyScalar(0.9 * ENV.lightsOn);
   CITY.poolMat.opacity = 0.42 * ENV.lightsOn * (1 + 0.7 * ENV.wet);   // (a wet road shines)
   signK = lerp(0.32, 1, ENV.day); signMus = -1;   // (the signs are unlit: dimmed by hand at night — musicLights)
+  LIGHTNING.base(); LIGHTNING.lit = -1;   // (the lightning works from these)
 }
+/* lightning (WEATHER.flash, every step): the sky light, the sun and the fog towards white with the flash — from the base
+   updateEnvironment left (taken after the palette), back to it exactly once the flash is over. No light of its own. */
+const LIGHTNING = { hemi: 0, sun: 0, fog: new THREE.Color(), hc: new THREE.Color(), lit: 0, W: new THREE.Color(0xdfe6ff),
+  base() { this.hemi = hemi.intensity; this.sun = sunLight.intensity; this.fog.copy(scene.fog.color); this.hc.copy(hemi.color); },
+  update() {
+    const f = WEATHER.flash; if (f === this.lit) return; this.lit = f;
+    hemi.intensity = this.hemi * (1 + 3.2 * f); sunLight.intensity = this.sun * (1 + 1.1 * f); hemi.color.copy(this.hc).lerp(this.W, Math.min(0.6, f));   // (a cold white flash, whatever the hour's tint)
+    scene.fog.color.copy(this.fog).lerp(this.W, Math.min(0.85, 0.6 * f)); renderer.setClearColor(scene.fog.color);
+  }
+};
 function updateLights() {
   const p = AUD.pulse * CFG.musicFx / 100 * AUD.gate;
   for (const m of NAV_MATS) {
@@ -492,7 +503,7 @@ function demoAudio() {
    Header (town, clock), the day and the season, today's calls, the load (10 cells) and the sound, the units as status
    tiles (the service's colour on the edge, the status as the tile's colour), the open calls as cards (at most 3: no
    scrolling). Written only where something changed. */
-let uiTimer = 0, meterTimer = 0, envTimer = 0;
+let uiTimer = 0, meterTimer = 0, envTimer = 0, envSettle = 0;
 const TILE_STATES = {   // state → [label, class]: AVAIL green, DISP / ENRT amber, ONSC red, TRAN / AT HOSP blue
   quarters: ['In qtrs', 'avl'], turnout: ['Disp', 'dsp'], pullout: ['Enrt', 'enr'], responding: ['Enrt', 'enr'], on_scene: ['On scene', 'osc'],
   away: ['On scene', 'osc'], returning: ['Avail', 'ret'], parking: ['Avail', 'ret'], transporting: ['Transport', 'trn'], at_hospital: ['At hosp', 'trn'], drill: ['Training', 'avl']
@@ -523,7 +534,7 @@ function updateUI() {
   const now = getNow(), mi = now.getHours() * 60 + now.getMinutes();
   if (mi !== uiMinute) { uiMinute = mi; setTxt(uiEl('clock'), now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })); }
   const e = ENV.elev, s = PERSIST.today();
-  setTxt(uiEl('daystate'), (e > 6 ? 'Day' : e > -6 ? 'Twilight' : 'Night') + ' · ' + TERRAIN.season[0].toUpperCase() + TERRAIN.season.slice(1) + (WEATHER.fog > 0.4 ? ' · Fog' : WEATHER.rain > 0.4 ? (TERRAIN.season === 'winter' ? ' · Snow' : ' · Rain') : ''));
+  setTxt(uiEl('daystate'), (e > 6 ? 'Day' : e > -6 ? 'Twilight' : 'Night') + ' · ' + TERRAIN.season[0].toUpperCase() + TERRAIN.season.slice(1) + (WEATHER.storm > 0.4 ? (TERRAIN.season === 'winter' ? ' · Blizzard' : ' · Storm') : WEATHER.fog > 0.4 ? ' · Fog' : WEATHER.rain > 0.4 ? (TERRAIN.season === 'winter' ? ' · Snow' : ' · Rain') : ''));
   setTxt(uiEl('callsn'), s.calls);
   const n = Math.round(LOAD.level * 10), cells = uiEl('loadbar').children;
   for (let i = 0; i < cells.length; i++) cells[i].classList.toggle('on', i < Math.max(1, n));
@@ -668,8 +679,10 @@ function step(dt) {
   updateLights();
   musicLights();
   GLOW.update();   // (after every emitter of this step)
+  LIGHTNING.update();
 
   envTimer -= dt; if (envTimer <= 0) { envTimer = 2; updateEnvironment(); TRAFFIC.tidy(); }
+  else if (WEATHER.settling && (envSettle -= dt) <= 0) { envSettle = 0.25; updateEnvironment(); }   // (the weather changing: the light follows it smoothly)
   uiTimer -= dt; if (uiTimer <= 0) { uiTimer = 0.25; updateUI(); TERM.update(); }
   meterTimer -= dt; if (meterTimer <= 0) { meterTimer = 0.05; updateMeter(); beatUI(); }
 }

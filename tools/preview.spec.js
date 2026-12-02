@@ -65,6 +65,9 @@ const SCENES = {
     until: () => { const L = PEDS.list.slice(0, PEDS.n); for (const k of CITY_LAYOUT.signals) if (L.filter(q => Math.hypot(q.x - k[0], q.z - k[1]) < 22).length > 4) { CAM_TGT.set(k[0], 0, k[1]); updateCamera(); return true; } return false; } },
   // the weather
   rain: { hour: 20.8, season: 'summer', zoom: 170, at: [0, 0], prep: () => { CFG.sky = 'rain'; WEATHER.rain = 1; CFG.calls = 0; UNITS[0].dispatch(houseDest(CITY.houses[22], 0)); UNITS[3].dispatch(houseDest(CITY.houses[22], 1)); }, until: () => UNITS[0].state === 'responding' && UNITS[0].pos.z > 49 && UNITS[0].pos.x > -24 },
+  // a summer thunderstorm at dusk: the rain slanting, a bolt over the town, the sky lit up with it
+  storm: { hour: 19.6, season: 'summer', zoom: 110, at: [0, 0], prep: () => { CFG.sky = 'storm'; WEATHER.kind = 'storm'; WEATHER.storm = WEATHER.rain = 1; CFG.calls = 0; __t.sim(20); WEATHER.boltT = 0.05; },
+    until: () => WEATHER.bolt.visible && WEATHER.flash > 0.2 && WEATHER.flash < 0.4 },   // (the afterglow: the peak washes everything white)
   rainday: { hour: 13, season: 'autumn', zoom: 170, at: [0, 0], prep: () => { CFG.sky = 'rain'; WEATHER.rain = 1; __t.sim(40); } },
   fog: { hour: 7.5, season: 'spring', zoom: 130, at: [0, 0], prep: () => { CFG.sky = 'fog'; WEATHER.fog = 1; __t.sim(40); } },
   // a winter night run: the engine and a medic pulling out onto Main St, lights going

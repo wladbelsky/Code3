@@ -132,7 +132,7 @@ class PursuitScene {
     const c = this.c, d = siteDest(c.site, 0), p = this.plan(d, SUSPECT.runOpts(true));
     if (!p || !SUSPECT.enter(p.w, d)) return;
     this.on = true; this.route = p; SUSPECT.scene = this; this.talkT = rand(9, 13);
-    c.status = 'dispatched'; c.need.push('air1');
+    c.status = 'dispatched'; if (!WEATHER.grounded) c.need.push('air1');
     const pool = VISITORS.filter(v => v.type === 'patrol' && v.state === 'quarters' && !v.aidFor).slice(0, 2);
     pool.forEach(v => { v.aidFor = c; }); c.aid = pool; c.aidT = rand(2.8, 3.4);
     if (pool.length) RADIO.say(pool[0].radio, radioLine(PURSUIT_LINES.start, this.vars(pool[0])), 'pd', 2);
