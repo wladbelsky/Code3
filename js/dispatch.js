@@ -89,7 +89,7 @@ const DISPATCH = {
   update(dt) {
     // new calls
     const lf = lerp(1, 0.14, LOAD.level); if (this.lf) this.timer *= lf / this.lf; this.lf = lf;   // (the load moved: the wait for the next call shrinks / stretches with it)
-    const mus = LOAD.music; if (mus && !this.music && LOAD.level < 0.2 && CFG.calls > 0) this.timer = Math.min(this.timer, rand(10, 20)); this.music = mus;   // (music in a quiet town: a call soon)
+    const mus = CFG.loadMode === 'music' && LOAD.music; if (mus && !this.music && LOAD.level < 0.2 && CFG.calls > 0) this.timer = Math.min(this.timer, rand(10, 20)); this.music = mus;   // (music in a quiet town: a call soon)
     this.timer -= dt;
     if (this.timer <= 0) {
       this.timer = this.interval();

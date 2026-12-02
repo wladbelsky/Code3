@@ -12,11 +12,11 @@
    on the avenue) while it is busy, first come first served.
    Light bars flash on two phases (ph 0 / 1): alternating, or swapping on every beat while music plays (AUD.beat, a few seconds in: AUD.gate). */
 const UNIT_TYPES = {
-  engine: { svc: 'fire', name: 'ENGINE', tag: 'E', vmax: 15, alat: 2.6, turnout: [18, 30] },
-  ladder: { svc: 'fire', name: 'LADDER', tag: 'L', vmax: 13, alat: 2.4, turnout: [18, 30] },
-  rescue: { svc: 'fire', name: 'RESCUE', tag: 'R', vmax: 14, alat: 2.6, turnout: [18, 30] },
-  medic:  { svc: 'ems',  name: 'MEDIC', tag: 'M', vmax: 17, alat: 3.2, turnout: [14, 24] },
-  chief:  { svc: 'fire', name: 'BATTALION', tag: 'BC', vmax: 19, alat: 4.5, turnout: [10, 18] },
+  engine: { svc: 'fire', name: 'ENGINE', tag: 'E', vmax: 15, alat: 2.6, turnout: [10, 18] },
+  ladder: { svc: 'fire', name: 'LADDER', tag: 'L', vmax: 13, alat: 2.4, turnout: [10, 18] },
+  rescue: { svc: 'fire', name: 'RESCUE', tag: 'R', vmax: 14, alat: 2.6, turnout: [10, 18] },
+  medic:  { svc: 'ems',  name: 'MEDIC', tag: 'M', vmax: 17, alat: 3.2, turnout: [8, 14] },
+  chief:  { svc: 'fire', name: 'BATTALION', tag: 'BC', vmax: 19, alat: 4.5, turnout: [6, 11] },
   patrol: { svc: 'pd',   name: 'UNIT', tag: 'P', vmax: 20, alat: 5, turnout: [3, 6] },
   suspect: { svc: 'pd',  name: 'SUSPECT', tag: 'S', vmax: 17, alat: 5, turnout: [0, 0] }   // (a little slower than the cruisers: they catch up and sit on its tail)
 };
@@ -114,7 +114,7 @@ class Unit {
     return true;
   }
   /* the speed profile of a run: code 3 takes the turns harder (alat), brakes later and a little faster on the straights */
-  runOpts(code3) { const S = this.spec; return code3 ? { vmax: S.vmax * 1.12, alat: S.alat * 1.4, decel: 4 } : { vmax: S.vmax, alat: S.alat }; }
+  runOpts(code3) { const S = this.spec; return code3 ? { vmax: S.vmax * 1.2, alat: S.alat * 1.4, decel: 4 } : { vmax: S.vmax, alat: S.alat }; }
   /* the way out of quarters to the call */
   wayOut() {
     const H = this.home, d = this.call, o = this.runOpts(this.lights);

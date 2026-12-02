@@ -82,3 +82,29 @@ test('music in a quiet town brings a call within half a minute; the wait follows
   const w = await wp.run(() => { __t.sim(5, { audio: false }); LOAD.level = 0; DISPATCH.update(0); DISPATCH.timer = 100; LOAD.level = 1; DISPATCH.update(0); return DISPATCH.timer; });
   expect(w).toBeCloseTo(14, 0);
 });
+
+test('without music (the default) the town is busy or quiet on its own; music then only moves the lights', async ({ wp }) => {
+  const prop = require('../project.json').general.properties.loadmode;
+  expect(prop.value).toBe('auto');
+  await wp.boot();
+  const r = await wp.run(() => {
+    CFG.loadMode = 'auto';
+    const moods = []; for (let i = 0; i < 400; i++) { LOAD.pickMood(); moods.push(LOAD.want); }
+    const quiet = moods.filter(m => m < 0.25).length, surge = moods.filter(m => m > 0.8).length;
+    LOAD.want = 0; LOAD.level = 0; LOAD.next = T + 1000;
+    __t.sim(150, { audio: true });   // (music plays: the load stays where the mood is)
+    const withMusic = LOAD.level, gate = AUD.gate;
+    DISPATCH.timer = 300; LOAD.want = 0.1; LOAD.next = T;   // (a heavy mood comes next)
+    let k = 0; while (LOAD.want < 0.58 && k++ < 50) { LOAD.want = 0.1; LOAD.next = T; LOAD.update(0); }
+    const timer = DISPATCH.timer;
+    LOAD.next = T + 1000; __t.sim(150, { audio: false });
+    return { quiet, surge, withMusic, gate, timer, up: LOAD.level, next: LOAD.next - T };
+  });
+  expect(r.quiet).toBeGreaterThan(120);
+  expect(r.surge).toBeGreaterThan(5);
+  expect(r.surge).toBeLessThan(60);
+  expect(r.withMusic).toBeLessThan(0.01);
+  expect(r.gate, 'the beat effects still come on').toBeGreaterThan(0.9);
+  expect(r.timer, 'a heavy spell starts with a call').toBeLessThan(26);
+  expect(r.up).toBeGreaterThan(0.45);
+});

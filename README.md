@@ -5,8 +5,8 @@
 An isometric small town and its public safety center: a fire station, a police station and EMS, with the hospital,
 houses, a school and a park around them. Engines, ladders, ambulances, patrol cars and two helicopters roll out to
 calls on their own, lights and sirens, while the town's traffic pulls over for them; a dispatch terminal (CAD) logs the
-radio traffic. The music sets how busy the town is, the light bars flash to the beat, the time of day follows your PC
-clock and the town follows the seasons.
+radio traffic. Quiet spells and busy nights come on their own (or with the music, if you choose), the light bars
+flash to the beat, the time of day follows your PC clock and the town follows the seasons.
 From the author of [Forward Air Base](https://github.com/wladbelsky/air-base-wallpaper) and
 [Carrier Strike Group](https://github.com/wladbelsky/carrier-wallpaper).
 
@@ -121,7 +121,7 @@ free units each call needs (a structure fire gets the engine, the ladder, the re
 car); what is missing joins as units come free. The **dispatch terminal** (CAD) shows the active calls with their
 units' status and the radio traffic: the dispatcher toning out, units answering, size-ups on arrival, updates, units
 clearing — plain language for fire and EMS, 10-codes for the police. Properties: **Dispatch terminal** on / off and its
-position, **Calls when it is quiet** (how often calls come in without music).
+position, **Calls when it is quiet** (how often calls come in when the town is quiet).
 
 ![An evening structure fire on the terminal](screenshots/cad.jpg)
 
@@ -171,13 +171,20 @@ transporting) and the open calls as cards. Properties: **Show the panel**, its p
 With **Remember the CAD log and the day's calls** on, a restart keeps the call numbers running on, today's count, the
 last radio lines and the load.
 
-## Music
+## How busy the town is, and the music
 
-The music doesn't start a fight here: it sets how busy the town is. The longer and louder it plays, the higher the
-**LOAD** on the panel (ROUTINE → BUSY → HEAVY → SURGE): it builds over a couple of minutes and calms down over a few in
+The **LOAD** on the panel (ROUTINE → BUSY → HEAVY → SURGE) is how busy the town is. By default it keeps a rhythm of its
+own: every 4–10 minutes a new spell — quiet most of the time, busy often, now and then heavy, rarely a surge (shorter) —
+and a heavy spell starts with a call within half a minute. The music then only moves the lights (below). Property
+**What makes the town busy**: *Its own rhythm* (default) or *The music* (`?load=music` in a browser).
+
+With *The music*, the music doesn't start a fight here: it sets how busy the town is. The longer and louder it plays,
+the higher the load: it builds over a couple of minutes and calms down over a few in
 silence. A heavy load means calls several times as often, up to six open at once, bigger ones (structure fires,
 crashes with people trapped), more units from the neighbouring districts passing through and more traffic. Music in a
 quiet town brings the first call within about 20 seconds.
+
+The load builds and drains the same way in both modes: from a couple of minutes up, a few down.
 
 The beat shows on the lights a few seconds into a track: the light bars swap sides on it and flare, a red or blue flash
 lights the road by a unit on a run, the helipads' edge lights pulse, at night the windows breathe with the mids and the
@@ -189,7 +196,7 @@ keeps only the light bars swapping on the beat).
 
 Serve the folder (`python -m http.server 8766`) and open `http://localhost:8766/`. The ⚙ Settings drawer mirrors the
 wallpaper properties and has a demo beat and an audio-file player. URL parameters: `?hour=22`, `?zoom=150`,
-`?season=winter`, `?demo=1`, `?ts=4` (time scale), `?gl=webgl2` (the WebGL 2 fallback instead of WebGPU), `?glow=0` (WebGPU without the dynamic lights).
+`?season=winter`, `?load=music`, `?demo=1`, `?ts=4` (time scale), `?gl=webgl2` (the WebGL 2 fallback instead of WebGPU), `?glow=0` (WebGPU without the dynamic lights).
 
 ## Tests
 

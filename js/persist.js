@@ -29,7 +29,7 @@ const PERSIST = {
     const d = CFG.saveState && !this.restored && this.load(); if (!d) return false;
     this.restored = true;
     DISPATCH.seq = Math.max(DISPATCH.seq, d.seq | 0);
-    if (typeof d.load === 'number') LOAD.level = clamp(d.load, 0, 1);
+    if (typeof d.load === 'number') { LOAD.level = LOAD.want = clamp(d.load, 0, 1); LOAD.next = rand(60, 240); }   // (auto: the mood it was in, for a while)
     if (d.stats && d.stats.day === this.dayKey()) this.stats = Object.assign(this.today(), d.stats);
     for (const e of d.log) {   // (not the last reconnect: restarts in a row would fill the log with them; a bad entry must not stop init())
       if (!e || typeof e !== 'object' || e.text === RECONNECTED) continue;

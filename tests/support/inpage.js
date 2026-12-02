@@ -10,6 +10,7 @@
   /* after boot: real time and the clock run on simulated time */
   H.setup = () => {
     window.RT = () => rt;
+    CFG.loadMode = 'music';   // (the suite was written against the music-driven load: silence = a quiet town; 'auto' is tested on its own)
     if (!renderer.backend.__counted) {                          // count render pipelines (shader compiles)
       const be = renderer.backend, cp = be.createRenderPipeline; be.__counted = true; H._pipes = 0;
       be.createRenderPipeline = function () { H._pipes++; return cp.apply(this, arguments); };

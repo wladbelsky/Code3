@@ -37,6 +37,7 @@ const CFG = {
   sens: 100,          // audio sensitivity, %
   musicFx: 100,       // the beat's light effects (the bars' pulse, the glow, the pads, windows, signs, the panel), %
   calls: 5,           // how often calls come in when it is quiet (0 = never)
+  loadMode: 'auto',   // how busy the town is: 'auto' (a rhythm of its own: LOAD.pickMood) / 'music' (the music sets it)
   peds: 60,           // pedestrians on the sidewalks by day (property peds 0–160: js/peds.js; 0 = none)
   traffic: 16,        // civilian cars on the streets by day (fewer at night, more under load; 0 = none, up to CIV_MAX)
   visitors: true,     // units of the neighbouring districts passing through with lights (VISITS)

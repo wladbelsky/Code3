@@ -128,18 +128,22 @@ fictional (default FAIRHAVEN).
 
 ## Rules / conventions
 - **After changing any JS/CSS file, bump the cache-buster** `?v=N` on all `<script>`/`<link>` tags in
-  `index.html` (WE's CEF caches aggressively). Current: `v=39`.
+  `index.html` (WE's CEF caches aggressively). Current: `v=40`.
 - **New WE property**: add it to `project.json`, read it in `applyUserProperties` (`main.js`) into `CFG`,
   then run `python tools/gen_properties.py`. Property `order` decides the browser-drawer group
   (0–9 camera/time, 10–19 audio/calls, 20–29 terrain & season, 30–39 panel & terminal, 40–49 units, 50–59 town).
 - Match the existing style: dense one-liners, short comments, `const` scratch vectors at module level.
 - Sim time is `T` (advances only in `step(dt)`); real time is `RT()` (audio, beat gaps).
 - **No scrolling UI**: WE passes clicks and mouse movement to the wallpaper but not the wheel (page long lists).
-- **The music is load, not combat**: `LOAD.level` (0..1) climbs while sound plays (higher when dense, `AUD.heavy`) over
+- **How busy the town is** (`LOAD.level` 0..1): `CFG.loadMode` (property `loadmode`, order 13, `?load=`) — `'auto'` (default):
+  `LOAD.pickMood` every 4–10 min (× 0.6 for a surge) picks `want` (quiet 42 % / busy 34 % / heavy 17 % / surge 7 %), a heavy
+  spell from a quiet one brings a call within 10–25 s, the music only on the lights; `'music'`: below. The harness sets
+  `'music'` in `H.setup` (the suite was written against silence = a quiet town); `music.spec` tests `'auto'`.
+- **The music is load, not combat** (`loadMode` 'music'): `LOAD.level` (0..1) climbs while sound plays (higher when dense, `AUD.heavy`) over
   ~2 minutes and drains over ~3 in silence; what it drives must show: calls every `600 / calls` s × (1 … 0.14), up to
   3 … 6 open (`maxOpen`), the heavier types (tiers), the visitors, a third more traffic; labels ROUTINE / BUSY / HEAVY / SURGE. `AUD.beat` = `T` of the last beat
   the lights took (see "Music on the lights"). The wait for the next call is rescaled whenever the load moves (`DISPATCH.lf`), and
-  music in a quiet town (`LOAD.music` comes on, the load < 0.2) brings a call within 10–20 s.
+  music in a quiet town (`LOAD.music` comes on, the load < 0.2; 'music' mode only) brings a call within 10–20 s.
 
 ## World & town (`js/city.js`)
 - World axes: +X east, +Y up, +Z south; **1 unit = 1 m** (Forward Air Base: 10 m — its vegetation is scaled by
@@ -194,9 +198,11 @@ fictional (default FAIRHAVEN).
   'move' / 'zone'); `leads(o)`: units waiting on each other round a circle — the first 'move' waiter (code 3 first, then
   the roster) drives on. The harness flags two units closer than half their widths, a unit through a shut door, and
   states held past `STATE_LIMITS`.
-- **Code 3 runs** (`runOpts(true)`: responding, a code-3 transport, the visitors): vmax × 1.12, `alat` × 1.4, braking
+- **Turnout** (`UNIT_TYPES.turnout`, s): engine / ladder / rescue 10–18, medic 8–14, the chief 6–11, patrol 3–6 (the bay door
+  takes ~4 s; the run starts once it is up).
+- **Code 3 runs** (`runOpts(true)`: responding, a code-3 transport, the visitors): vmax × 1.2 (was 1.12), `alat` × 1.4, braking
   4 m/s², off the line × 1.4, 6 m/s through a red, 8 through a stop — they drive like a run, not like the drive home.
-  (Pushing it further — × 1.25 / 1.6, 7 / 10 m/s — gained ~0.3 m/s on average on these short blocks and broke the
+  (Pushing it further — × 1.25 with `alat` × 1.6, 7 / 10 m/s — gained ~0.3 m/s on average on these short blocks and broke the
   giving-way timings: overlaps. The blocks are 100 m: a run is mostly getting up to speed and braking for the next turn.)
 - **Visitors** (`VISITORS`, `Visitor extends Unit`, `VISITS`; property `visitors`): units of the neighbouring districts
   (`VISITOR_ROSTER`, liveries `LIVERY.county / ambulance / sheriff`) passing through code 3 — `throughWay` (off the screen in

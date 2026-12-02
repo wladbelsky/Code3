@@ -144,3 +144,17 @@ test('GLOW: the strongest requests on screen get the lights, the rest stay dark,
   expect(r.after, 'no requests, no lights').toBe(0);
   expect(r.made, 'never more lights than the cap').toBe(3);
 });
+
+test('a quick turnout: the engine is out of its bay within 20 s, and on a code 3 run faster than it drives home', async ({ wp }) => {
+  await wp.boot();
+  const r = await wp.run(() => {
+    CFG.calls = 0; const u = UNITS[0], t0 = T;
+    u.dispatch(houseDest(CITY.houses[20], 0));
+    __t.sim(30, { until: () => u.state === 'responding' });
+    const out = T - t0;
+    return { out, run: u.runOpts(true).vmax, home: u.runOpts(false).vmax, spec: u.spec.turnout };
+  });
+  expect(r.out).toBeLessThan(20);
+  expect(r.spec[1]).toBeLessThanOrEqual(18);
+  expect(r.run / r.home).toBeCloseTo(1.2, 2);
+});

@@ -118,6 +118,22 @@ const WE_PROPERTIES = {
   "max": 10,
   "value": 5
  },
+ "loadmode": {
+  "order": 13,
+  "text": "What makes the town busy",
+  "type": "combo",
+  "value": "auto",
+  "options": [
+   {
+    "label": "Its own rhythm (music only on the lights)",
+    "value": "auto"
+   },
+   {
+    "label": "The music",
+    "value": "music"
+   }
+  ]
+ },
  "traffic": {
   "order": 41,
   "text": "Civilian traffic (cars by day)",

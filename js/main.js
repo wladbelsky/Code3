@@ -12,6 +12,7 @@ if (QS.has('zoom')) CFG.zoom = parseFloat(QS.get('zoom'));
 if (QS.has('peds')) CFG.peds = parseFloat(QS.get('peds'));
 if (QS.has('season')) CFG.season = QS.get('season');
 if (QS.has('sky')) CFG.sky = QS.get('sky');
+if (QS.has('load')) CFG.loadMode = QS.get('load');
 
 /* ---- Wallpaper Engine properties ---- */
 function rgbFromWE(str) { return str.split(' ').map(c => Math.round(clamp(parseFloat(c), 0, 1) * 255)).join(','); }
@@ -27,6 +28,7 @@ window.wallpaperPropertyListener = {
     if (has('audiosensitivity')) CFG.sens = p.audiosensitivity.value;
     if (has('musiceffects')) CFG.musicFx = p.musiceffects.value;
     if (has('callfrequency')) CFG.calls = p.callfrequency.value;
+    if (has('loadmode') && !QS.has('load')) CFG.loadMode = p.loadmode.value;
     if (has('traffic')) CFG.traffic = p.traffic.value;
     if (has('visitors')) CFG.visitors = p.visitors.value;
     if (has('peds') && !QS.has('peds')) CFG.peds = p.peds.value;   // (PEDS.wanted reads it: they come and go off the screen)
@@ -314,14 +316,25 @@ function glowLights(p) {
 const shownInScene = o => { for (; o; o = o.parent) { if (!o.visible) return false; if (o === scene) return true; } return false; };
 
 /* ---- audio → the call load ----
-   The music doesn't start a fight here: it is how busy the town is. LOAD.level (0..1) climbs while sound plays (faster
+   By default (CFG.loadMode 'auto') the town is busy or quiet on its own (LOAD.pickMood). With 'music' the music doesn't
+   start a fight here: it is how busy the town is. LOAD.level (0..1) climbs while sound plays (faster
    when it is dense and loud) and drains slowly in silence; the dispatcher reads it for how often calls come in and how
    big they get. Beats flash the light bars in time. Short notification sounds barely move it. */
 const LOAD_LABELS = ['ROUTINE', 'BUSY', 'HEAVY', 'SURGE'], loadLv = v => v < 0.25 ? 0 : v < 0.55 ? 1 : v < 0.8 ? 2 : 3;   // (the label, its colour and the bar's cells)
-const LOAD = { level: 0, label: 'ROUTINE',
+const LOAD = { level: 0, label: 'ROUTINE', want: 0, next: 0,
   get music() { return AUD.active && AUD.soundStart >= 0 && RT() - AUD.soundStart > 3; },   // (3 s of sound: not a notification)
+  /* CFG.loadMode 'auto' (the default): the town keeps a rhythm of its own — a new mood every 4–10 min (quiet / busy /
+     heavy / a surge now and then), the music only on the lights; 'music': the music sets it (below) */
+  pickMood() {
+    const r = Math.random(), was = this.want;
+    this.want = r < 0.42 ? rand(0, 0.2) : r < 0.76 ? rand(0.3, 0.55) : r < 0.93 ? rand(0.58, 0.8) : rand(0.85, 1);
+    this.next = T + rand(240, 600) * (this.want > 0.8 ? 0.6 : 1);   // (a surge doesn't last as long)
+    if (this.want > 0.55 && was < 0.4 && CFG.calls > 0) DISPATCH.timer = Math.min(DISPATCH.timer, rand(10, 25));   // (it starts with a call)
+  },
   update(dt) {
-    const target = this.music ? clamp(0.35 + AUD.heavy * 0.75, 0, 1) : 0;
+    if (!this.next) this.next = T + 150;   // (the first couple of minutes as it was)
+    else if (CFG.loadMode !== 'music' && T >= this.next) this.pickMood();
+    const target = CFG.loadMode !== 'music' ? this.want : this.music ? clamp(0.35 + AUD.heavy * 0.75, 0, 1) : 0;
     this.level += (target - this.level) * dt * (target > this.level ? 0.009 : 0.006);   // (up over ~2 min of music, down over ~3 of quiet)
     this.level = clamp(this.level, 0, 1);
     this.label = LOAD_LABELS[loadLv(this.level)];
