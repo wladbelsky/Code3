@@ -65,6 +65,7 @@ test('a trip across town gets there: from a house in the south-east to the schoo
   const r = await wp.run(() => {
     const p = PEDS.list.find((q, i) => i < PEDS.n && !q.jog), from = PED_DOORS.filter(D => D.kind === 'home').sort((a, b) => (b.pts[0][0] + b.pts[0][1]) - (a.pts[0][0] + a.pts[0][1]))[0];
     const goal = PED_DOORS.find(D => D.kind === 'school');
+    CFG.calls = 0; PEDS.gather = E => { E.gathered = true; };   // (no onlookers: a call opened nearby would stop it to watch, then send it elsewhere)
     Object.assign(p, { st: 'in', t: 0, door: null }); PEDS.pickDoor = ((f) => function (tab, not) { return tab === PED_GOALS && this.__fix ? (this.__fix = false, goal) : f.call(this, tab, not); })(PEDS.pickDoor); PEDS.__fix = true;
     p.x = from.pts[0][0]; p.z = from.pts[0][1]; PEDS.leave(p, from);
     const way = PEDS.distTo(goal), t0 = T, d0 = Math.min(PEDS.cost(goal, from.e, from.s), PEDS.cost(goal, from.e.rev, from.e.len - from.s));

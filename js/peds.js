@@ -275,8 +275,10 @@ const PEDS = {
   /* the next edge at the corner the edge e ends at */
   next(p, e, any) {
     let l = e.b.out.filter(o => (any || o !== e.rev) && !o.closed); if (!l.length) l = e.b.out.filter(o => !o.closed); if (!l.length) l = e.b.out;
-    let sum = 0; for (const o of l) sum += o.w * (o.dx === e.dx && o.dz === e.dz ? 1.4 : 1);
-    let k = this.rnd() * sum; for (const o of l) if ((k -= o.w * (o.dx === e.dx && o.dz === e.dz ? 1.4 : 1)) <= 0) return o;
+    const out = p.jog && this.want < this.n, d0 = out && Math.hypot(e.b.x - CAM_TGT.x, e.b.z - CAM_TGT.z);   // (fewer wanted: a jogger runs off the screen — it is dropped there)
+    const wt = o => o.w * (o.dx === e.dx && o.dz === e.dz ? 1.4 : 1) * (out && Math.hypot(o.b.x - CAM_TGT.x, o.b.z - CAM_TGT.z) > d0 ? 8 : 1);
+    let sum = 0; for (const o of l) sum += wt(o);
+    let k = this.rnd() * sum; for (const o of l) if ((k -= wt(o)) <= 0) return o;
     return l[l.length - 1];
   },
   /* onto the edge from where it stands: its distance along and its offset on the new one */

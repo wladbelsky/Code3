@@ -145,14 +145,14 @@ async function warmShaders() {   // (with the render pipeline: each pass for its
     let p; try { p = job(); } finally { hidden.forEach(o => { o.visible = false; }); }
     await p.catch(e => { console.warn('shader warm-up failed', e); });
   }
-  shadersAll = true;
+  shadersAll = true; PIPE.warm = PIPE.on;   // (the render pipelines: each combination rendered once on the first frame, under the splash)
 }
 
 /* ---- render pipeline (THREE.RenderPipeline): the scene pass plus the volumetric searchlight beams (CFG.volumetric: a
    half-resolution pass of layer 1 that reads the scene's depth, models.js beamMaterial) and bloom (CFG.bloom: a glow round
    what is brighter than the threshold — light bars, fires, flashes, lamps at night — and a highlight roll-off, rolloff(),
    so bright things fade to white instead of clipping). All off: plain renderer.render. ---- */
-const PIPE = { on: false, key: null, rp: null, scene: null, beams: null, uClear: null, bloom: null };
+const PIPE = { on: false, key: null, rps: {}, scene: null, beams: null, uClear: null, bloom: null, blooms: [], use: '' };
 function initPipeline() {
   const { pass, uniform } = THREE.TSL;
   PIPE.scene = pass(scene, camera);                                    // (MSAA like the canvas)
@@ -160,23 +160,32 @@ function initPipeline() {
   PIPE.beams = pass(scene, camera, { samples: 0 }).setResolutionScale(0.5); PIPE.beams.setLayers(L1);
   PIPE.uClear = uniform(new THREE.Color());
   beamUniforms(); BEAM.depth.value = PIPE.scene.getTexture('depth'); BEAM.near.value = camera.near; BEAM.far.value = camera.far;
-  PIPE.rp = new THREE.RenderPipeline(renderer);
 }
-function updatePipeline() {   // (after a property change; a new combination compiles its passes on the next frame)
-  const key = (CFG.volumetric ? 'v' : '') + (CFG.bloom ? 'b' : '');
-  if (key === PIPE.key) return;
-  PIPE.key = key; PIPE.on = key !== '';
-  if (PIPE.bloom) { PIPE.bloom.dispose(); PIPE.bloom = null; }
-  if (!PIPE.on) return;
+/* one RenderPipeline per combination the settings allow (built up front, warmed under the splash: switching compiles
+   nothing), all on the same scene pass; each frame uses only what shows (renderFrame): the beam pass only while a beam is
+   lit, bloom only towards night (by day its threshold lets nothing through) — the two cost ~2 ms of an iGPU's frame and,
+   always on, made a third of the frames miss the vsync */
+function pipeFor(v, b) {
+  const k = (v ? 'v' : '') + (b ? 'b' : ''); if (PIPE.rps[k]) return PIPE.rps[k];
   const { vec4, max, screenUV } = THREE.TSL;
   let out = PIPE.scene;
   // the beam pass clears to the renderer's clear colour: take that off again, the rest is the beams
-  if (CFG.volumetric) out = vec4(out.rgb.add(max(PIPE.beams.getTextureNode().sample(screenUV).rgb.sub(PIPE.uClear), 0)), 1);
-  if (CFG.bloom) {   // strength, radius, threshold (with the night: bloomThreshold); a soft knee
-    PIPE.bloom = THREE.bloom(out, 0.8, 0.4, bloomThreshold()); PIPE.bloom.smoothWidth.value = 0.25;
-    out = rolloff(out.add(PIPE.bloom));
+  if (v) out = vec4(out.rgb.add(max(PIPE.beams.getTextureNode().sample(screenUV).rgb.sub(PIPE.uClear), 0)), 1);
+  if (b) {   // strength, radius, threshold (with the night: bloomThreshold); a soft knee
+    const bl = THREE.bloom(out, 0.8, 0.4, bloomThreshold()); bl.smoothWidth.value = 0.25; PIPE.blooms.push(bl); PIPE.bloom = PIPE.blooms[0];
+    out = rolloff(out.add(bl));
   }
-  PIPE.rp.outputNode = out; PIPE.rp.needsUpdate = true;
+  const rp = PIPE.rps[k] = new THREE.RenderPipeline(renderer); rp.outputNode = out; return rp;
+}
+function updatePipeline() {   // (after a property change: the combinations it allows)
+  const key = (CFG.volumetric ? 'v' : '') + (CFG.bloom ? 'b' : '');
+  if (key === PIPE.key) return;
+  PIPE.key = key; PIPE.on = key !== '';
+  for (const k in PIPE.rps) PIPE.rps[k].dispose(); PIPE.rps = {};
+  PIPE.blooms.forEach(b => b.dispose()); PIPE.blooms = []; PIPE.bloom = null;
+  if (!PIPE.on) return;
+  for (const v of CFG.volumetric ? [false, true] : [false]) for (const b of CFG.bloom ? [false, true] : [false]) pipeFor(v, b);
+  if (shadersAll) PIPE.warm = true;   // (a later change: rendered once each on the next frame)
 }
 /* Khronos PBR Neutral tone mapping without its toe: identity while the brightest channel stays under 0.76 — the r149
    look, the night unchanged — then a smooth roll-off towards white, desaturating */
@@ -191,7 +200,11 @@ function rolloff(c) {
 }
 const bloomThreshold = () => lerp(1.0, 0.6, ENV.night);   // (by day only what is brighter than white glows: no hazy town)
 function renderFrame() {
-  if (PIPE.on) { renderer.getClearColor(PIPE.uClear.value); PIPE.rp.render(); } else renderer.render(scene, camera);
+  if (!PIPE.on) { renderer.render(scene, camera); return; }
+  renderer.getClearColor(PIPE.uClear.value);
+  if (PIPE.warm) { PIPE.warm = false; for (const k in PIPE.rps) PIPE.rps[k].render(); }   // (each combination once: compiled now, not when it first shows)
+  const v = CFG.volumetric && SEARCHLIGHTS.some(s => s.vol && s.vol.visible), b = CFG.bloom && ENV.night > 0.02;
+  PIPE.use = (v ? 'v' : '') + (b ? 'b' : ''); pipeFor(v, b).render();
 }
 
 /* ---- camera: orthographic, isometric; 1 unit = 1 m, ~125 m of screen height at 100 % ---- */
@@ -253,7 +266,7 @@ function updateEnvironment() {
   ENV.wet = TERRAIN.season === 'winter' ? 0 : wr;   // (snow does not shine)
   ENV.night = 1 - smoothstep(-10, 1, sp.elev);
   ENV.day = smoothstep(-6, 10, sp.elev);
-  if (PIPE.bloom) PIPE.bloom.threshold.value = bloomThreshold();
+  for (const b of PIPE.blooms) b.threshold.value = bloomThreshold();
   // shadows fade with the direct light: under rain and fog, and towards dusk (the moon's are faint)
   sunLight.shadow.intensity = clamp(lerp(1, 0.3, Math.max(wr, wf * 0.8)) * lerp(0.55, 1, smoothstep(-4, 12, sp.elev)), 0.15, 1);
   CITY.bayLight.emissive.setHex(0xfff0d0).multiplyScalar(0.9 * ENV.lightsOn);

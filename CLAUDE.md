@@ -101,7 +101,11 @@ fictional (default FAIRHAVEN).
 - **Render pipeline** (`PIPE`, `main.js`): with an effect on (`CFG.volumetric`, `CFG.bloom`) a `THREE.RenderPipeline` — the scene pass
   (`pass(scene, camera)`, MSAA like the canvas) plus the effects; off, plain `renderer.render`. `renderFrame()` renders
   every frame (`frame`, the harness's `__t.render`). `warmShaders` warms each pass for its own target. `updatePipeline()`
-  (from `applySettings`) rebuilds the output node only when the combination changes.
+  (from `applySettings`) builds one `RenderPipeline` per combination the settings allow (`PIPE.rps`, `pipeFor(v, b)`, all
+  on the same scene pass), each rendered once on the first frame (`PIPE.warm`, under the splash: switching compiles
+  nothing); `renderFrame` uses only what shows (`PIPE.use`): the beam pass while a beam is lit (`s.vol.visible`), bloom
+  while `ENV.night` > 0.02. Always on, the two cost ~2 ms of an iGPU's frame and a third of the frames missed the vsync
+  (UHD 770: p95 21.7 ms → 11.4 without them). Tested (`boot.spec`).
 - **Volumetric beam** (property `volumetriclight`, order 8, `CFG.volumetric`, default on): each searchlight (Air 1's
   search beam, both helicopters' landing lights) has a closed proxy cone on layer 1 (`s.vol`, `beamMaterial`, `models.js`),
   drawn by a half-resolution pass of layer 1 that reads the scene pass's depth: 16 steps along the orthographic view ray
@@ -124,7 +128,7 @@ fictional (default FAIRHAVEN).
 
 ## Rules / conventions
 - **After changing any JS/CSS file, bump the cache-buster** `?v=N` on all `<script>`/`<link>` tags in
-  `index.html` (WE's CEF caches aggressively). Current: `v=38`.
+  `index.html` (WE's CEF caches aggressively). Current: `v=39`.
 - **New WE property**: add it to `project.json`, read it in `applyUserProperties` (`main.js`) into `CFG`,
   then run `python tools/gen_properties.py`. Property `order` decides the browser-drawer group
   (0–9 camera/time, 10–19 audio/calls, 20–29 terrain & season, 30–39 panel & terminal, 40–49 units, 50–59 town).

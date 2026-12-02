@@ -81,6 +81,19 @@ test('no shader compiles after the warm-up: a night with calls, lights and rain 
   expect(p1).toBe(p0);
 });
 
+test('the effects run only when they show: by day neither, at night bloom, with Air 1\'s beam lit the beam pass too; switching compiles nothing', async ({ wp }) => {
+  await wp.boot({ query: '?hour=12' });
+  await wp.run(() => { __t.render(); __t.render(); });
+  const p0 = await wp.run(() => __t.pipelines());
+  const day = await wp.run(() => { __t.render(); return PIPE.use; });
+  await wp.run(() => { CFG.fixedHour = 23; __t.sim(2); DISPATCH.newCall('search'); });
+  await wp.until(() => HELIS[0].model.sl.vol.visible, 120);
+  const night = await wp.run(() => { __t.render(); return { use: PIPE.use, p: __t.pipelines() }; });
+  expect(day, 'by day: just the scene pass').toBe('');
+  expect(night.use, 'at night with the beam lit').toBe('vb');
+  expect(night.p, 'no compiles switching').toBe(p0);
+});
+
 test('bloom: something brighter than the threshold glows round its edge at night, the dark stays as it was; off: the plain renderer', async ({ wp }) => {
   await wp.boot({ query: '?hour=0' });
   await wp.sim(2);
